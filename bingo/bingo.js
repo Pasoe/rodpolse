@@ -14,12 +14,9 @@
 	const RAIN_SAUSAGES = { milestone: 90, fullCard: 260 };
 	// The Leaderboard shows Ticks to Go only this close to the next Point; a Full Card is further off than a Line.
 	const MAX_SHOWN_TICKS_TO_GO = { line: 2, fullCard: 4 };
-	// A share of the flying sausages are hands instead, picked at random from these pictures.
+	// A share of the flying sausages are hands instead, picked at random from the pictures in hands/. build.ps1 lists
+	// them in hands.json, since a static site can't list a folder.
 	const FLYING_HAND_SHARE = 0.25;
-	const FLYING_HAND_FILES = [
-		"hand-cursor.png", "hand-dolphin.png", "hand-drawing.png", "hand-knee.png", "hand-minecraft.png",
-		"hand-pointing.png", "hand-sad-face.png", "hand-spiderman.png", "hand-stamp.png", "hand-tiny-hands.png"
-	];
 	const MIN_FONT_PX = 7;
 	const SQUEEZED_MIN_FONT_PX = 4.5;
 	const MAX_FONT_PX = 18;
@@ -64,35 +61,41 @@
 	// How far each kind of sausage leans in the strongest gust, in degrees.
 	const SWAY_DEGREES = { needle: 7, finger: 3.5, hand: 1.8, bow: 3 };
 	const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
-	// Must match the prefix in set-password.ps1.
-	const PASSWORD_PREFIX = "bingo-password|";
-	const PASSWORD_STORAGE_KEY = "bingo:password";
+	// The Password unlocks the game and the Boss Password unlocks the Boss page. Prefixes must match set-password.ps1.
+	const LOCKS = {
+		player: { label: "Password", hashKey: "passwordHash", prefix: "bingo-password|", storageKey: "bingo:password", isOpenWithoutHash: true },
+		boss: { label: "Boss Password", hashKey: "bossPasswordHash", prefix: "bingo-boss-password|", storageKey: "bingo:boss-password", isOpenWithoutHash: false }
+	};
 	const baseUrl = new URL(".", document.currentScript.src);
 
 	const app = document.getElementById("app");
 	const playerMeta = document.querySelector('meta[name="bingo-player"]');
-	unlock()
-		.then(() => (playerMeta ? initCard(playerMeta.content) : initEntry()))
+	const isBossPage = document.querySelector('meta[name="bingo-page"]')?.content === "boss";
+	unlock(isBossPage ? LOCKS.boss : LOCKS.player)
+		.then(() => (isBossPage ? initBoss() : playerMeta ? initCard(playerMeta.content) : initEntry()))
 		.catch((error) => showMessage(error.message));
 
 	// ---------- Password ----------
 
-	// Hides the page until the Password is entered. A device remembers the Password's hash, so it only asks again
-	// after a new passwordHash is deployed in game.json. Without a passwordHash the game is open.
-	async function unlock() {
+	// Hides the page until the lock's password is entered. A device remembers the password's hash, so it only asks again
+	// after a new hash is deployed in game.json. Without a passwordHash the game is open, but the Boss page stays locked.
+	async function unlock(lock) {
 		const content = [...app.childNodes];
 		app.replaceChildren();
-		const { passwordHash } = await loadJson("game.json");
-		if (passwordHash && readStorage(PASSWORD_STORAGE_KEY) !== passwordHash) {
-			await askPassword(passwordHash);
+		const passwordHash = (await loadJson("game.json"))[lock.hashKey];
+		if (!passwordHash && !lock.isOpenWithoutHash) {
+			throw new Error(`There is no ${lock.label} yet.`);
+		}
+		if (passwordHash && readStorage(lock.storageKey) !== passwordHash) {
+			await askPassword(lock, passwordHash);
 		}
 		app.replaceChildren(...content);
 	}
 
-	function askPassword(passwordHash) {
+	function askPassword(lock, passwordHash) {
 		return new Promise((resolve) => {
 			const form = element("form", "entry-form");
-			const label = element("label", "", "Password");
+			const label = element("label", "", lock.label);
 			label.htmlFor = "password";
 			const input = element("input");
 			Object.assign(input, { id: "password", name: "password", type: "password", autocomplete: "current-password", required: true });
@@ -106,9 +109,9 @@
 
 			form.addEventListener("submit", async (event) => {
 				event.preventDefault();
-				if ((await hashPassword(input.value)) === passwordHash) {
+				if ((await hashPassword(lock.prefix, input.value)) === passwordHash) {
 					try {
-						localStorage.setItem(PASSWORD_STORAGE_KEY, passwordHash);
+						localStorage.setItem(lock.storageKey, passwordHash);
 					} catch {
 						// Private browsing can block storage; the device then asks again on the next page.
 					}
@@ -121,8 +124,8 @@
 		});
 	}
 
-	async function hashPassword(password) {
-		const bytes = new TextEncoder().encode(PASSWORD_PREFIX + password.trim());
+	async function hashPassword(prefix, password) {
+		const bytes = new TextEncoder().encode(prefix + password.trim());
 		const hash = await crypto.subtle.digest("SHA-256", bytes);
 		return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 	}
@@ -192,8 +195,24 @@
 
 		document.title = `${player.toUpperCase()} – ${game.title}`;
 		renderState(view, ticks.ticked, evaluate(ticks.ticked));
-		const publishScore = showLeaderboard(view.leaderboard, game.salt, roster, player, (standing) => {
-			view.ownRank.textContent = `#${standing.rank}`;
+		const publishScore = showLeaderboard(view.leaderboard, game.salt, roster, {
+			player,
+			onStanding: (standing) => {
+				view.ownRank.textContent = `#${standing.rank}`;
+			},
+			onResets: (resets) => {
+				if (resets === ticks.resets) {
+					return null;
+				}
+				const hadTicks = ticks.ticked.size > 1;
+				ticks.reset(resets);
+				const result = evaluate(ticks.ticked);
+				renderState(view, ticks.ticked, result);
+				if (hadTicks) {
+					announce("Card reset by the Boss");
+				}
+				return result;
+			}
 		});
 		publishScore(evaluate(ticks.ticked));
 
@@ -227,7 +246,9 @@
 	}
 
 	// Ticks are saved as Item texts, so editing the Item Pool drops Ticks on Items that are no longer on the Card.
+	// Next to them the device saves how many Resets it has seen, so it notices a new Reset by the Boss.
 	function createTickStore(storageKey, squares) {
+		const resetsKey = `${storageKey}:resets`;
 		const ticked = new Set([FREE_INDEX]);
 		let savedItems = [];
 		try {
@@ -245,13 +266,15 @@
 			const tickedItems = squares.filter((item, index) => item !== null && ticked.has(index));
 			try {
 				localStorage.setItem(storageKey, JSON.stringify(tickedItems));
+				localStorage.setItem(resetsKey, String(store.resets));
 			} catch {
 				// Private browsing can block storage; the Card still works until the page is closed.
 			}
 		}
 
-		return {
+		const store = {
 			ticked,
+			resets: Number(readStorage(resetsKey)) || 0,
 			toggle(index) {
 				if (index === FREE_INDEX) {
 					return;
@@ -262,8 +285,15 @@
 					ticked.add(index);
 				}
 				save();
+			},
+			reset(resets) {
+				ticked.clear();
+				ticked.add(FREE_INDEX);
+				store.resets = resets;
+				save();
 			}
 		};
+		return store;
 	}
 
 	function evaluate(ticked) {
@@ -386,14 +416,23 @@
 
 	// ---------- Leaderboard ----------
 
-	// Ranks every Player live through Firestore. Each Player has a document games/<salt>/players/<initials> holding
-	// { score, ticksToGo, reachedAt: { "1": time, ... } }, with the server time each Score was reached. Ticks stay on the device.
+	// Ranks every Player live through Firestore. The game document games/<salt> holds { ended }, true while the Boss has
+	// ended the game. Each Player has a document games/<salt>/players/<initials> holding
+	// { score, ticksToGo, reachedAt: { "1": time, ... }, resets }, with the server time each Score was reached and how
+	// many times the Boss has Reset the Player. Ticks stay on the device.
+	// While the game has ended the Leaderboard is final: Cards can still be Ticked, but nothing is published.
+	// On a Card page, own holds the Player, a callback for their standing, and onResets, which gets their resets count
+	// and returns the Card's new evaluate() result if it had to clear the Card.
 	// Returns a function that publishes the Player's latest evaluate() result.
-	function showLeaderboard(container, gameId, roster, player, onOwnStanding) {
+	function showLeaderboard(container, gameId, roster, own) {
+		const player = own?.player;
+		const title = container.querySelector(".leaderboard-title").firstChild;
+		const endedNote = element("p", "ended-note", "The game has ended, so the Leaderboard no longer changes.");
+		endedNote.hidden = true;
 		const status = element("p", "leaderboard-status", "Loading…");
 		const list = element("ol", "standings");
 		list.hidden = true;
-		container.append(status, list);
+		container.append(endedNote, status, list);
 
 		let latest = null;
 		let publish = null;
@@ -404,20 +443,46 @@
 		};
 
 		connectFirestore().then(({ firestore, db }) => {
-			const players = firestore.collection(db, "games", gameId, "players");
-			firestore.onSnapshot(players, (snapshot) => {
-				const docs = new Map(snapshot.docs.map((doc) => [doc.id, doc.data({ serverTimestamps: "estimate" })]));
+			const game = firestore.doc(db, "games", gameId);
+			const players = firestore.collection(game, "players");
+			// Nothing is shown or published until both the game and the Players have loaded.
+			let isEnded = null;
+			let docs = null;
+			const update = () => {
+				if (isEnded === null || docs === null) {
+					return;
+				}
 				const standings = rankPlayers(roster, docs);
 				renderStandings(list, standings, player);
+				title.textContent = isEnded ? "Final Leaderboard" : "Leaderboard";
+				endedNote.hidden = !isEnded;
 				status.hidden = true;
 				list.hidden = false;
-				if (player) {
-					onOwnStanding(standings.find((standing) => standing.initials === player));
-					if (!publish) {
-						publish = createScorePublisher(firestore, firestore.doc(players, player), docs.get(player), fail);
+				if (own) {
+					const data = docs.get(player);
+					own.onStanding(standings.find((standing) => standing.initials === player));
+					const cleared = own.onResets(data?.resets ?? 0);
+					if (cleared) {
+						latest = cleared;
+					}
+					// Publishing starts over from the document after a Reset or when the game resumes, so an old Score isn't
+					// published again and Ticks made while the game had ended are published on resume.
+					if (cleared || isEnded) {
+						publish = null;
+					}
+					if (!publish && !isEnded) {
+						publish = createScorePublisher(firestore, firestore.doc(players, player), data, fail);
 						publish(latest);
 					}
 				}
+			};
+			firestore.onSnapshot(game, (snapshot) => {
+				isEnded = snapshot.data()?.ended === true;
+				update();
+			}, fail);
+			firestore.onSnapshot(players, (snapshot) => {
+				docs = new Map(snapshot.docs.map((doc) => [doc.id, doc.data({ serverTimestamps: "estimate" })]));
+				update();
 			}, fail);
 		}).catch(fail);
 
@@ -475,7 +540,8 @@
 		return standings;
 	}
 
-	function renderStandings(list, standings, player) {
+	// addAction, if given, makes an extra node at the end of each Player's row.
+	function renderStandings(list, standings, player, addAction) {
 		list.replaceChildren(...standings.map((standing) => {
 			const row = element("li", standing.initials === player ? "standing own" : "standing");
 			const next = MILESTONES[standing.score];
@@ -489,8 +555,122 @@
 				element("span", "progress", progress),
 				element("strong", "points", String(standing.score))
 			);
+			if (addAction) {
+				row.append(addAction(standing));
+			}
 			return row;
 		}));
+	}
+
+	// ---------- Boss page ----------
+
+	// Ends, resumes and Resets the game, and lists every Player live with a button to Reset them. A Reset sets the Score
+	// to 0 and counts up the Player's resets, which tells their Card to clear its Ticks (see showLeaderboard).
+	// Resetting the game Resets every Player and resumes the game.
+	async function initBoss() {
+		const [game, roster] = await Promise.all([loadJson("game.json"), loadJson("roster.json")]);
+		document.title = `Boss – ${game.title}`;
+
+		const header = element("header", "header");
+		header.append(element("p", "title", game.title), element("h1", "player", "Boss"));
+		const gameState = element("p", "game-state", "Loading…");
+		const endOrResume = element("button", "boss-action", "End game");
+		const resetGame = element("button", "boss-action", "Reset game");
+		const controls = element("div", "boss-controls");
+		controls.append(gameState, endOrResume, resetGame);
+		const note = element("p", "boss-note");
+		note.setAttribute("role", "status");
+		const board = element("section", "leaderboard");
+		const status = element("p", "leaderboard-status", "Loading…");
+		const list = element("ol", "standings");
+		list.hidden = true;
+		board.append(element("h2", "leaderboard-title", "Players"), status, list);
+		app.replaceChildren(header, controls, note, board);
+		const setControlsEnabled = (isEnabled) => [endOrResume, resetGame].forEach((button) => {
+			button.disabled = !isEnabled;
+		});
+		endOrResume.type = "button";
+		resetGame.type = "button";
+		setControlsEnabled(false);
+
+		const { firestore, db } = await connectFirestore();
+		const gameDoc = firestore.doc(db, "games", game.salt);
+		const players = firestore.collection(gameDoc, "players");
+		let isEnded = false;
+
+		async function commit(question, action, doneText, addWrites) {
+			if (!confirm(question)) {
+				return;
+			}
+			const batch = firestore.writeBatch(db);
+			addWrites(batch);
+			note.textContent = "Working…";
+			try {
+				await batch.commit();
+				note.textContent = doneText;
+			} catch (error) {
+				note.textContent = `Could not ${action}: ${error.message}`;
+			}
+		}
+
+		const resetPlayer = (batch, player) => batch.set(firestore.doc(players, player), {
+			score: 0,
+			ticksToGo: firestore.deleteField(),
+			reachedAt: firestore.deleteField(),
+			resets: firestore.increment(1)
+		}, { merge: true });
+
+		const resetButton = (standing) => {
+			const name = standing.initials.toUpperCase();
+			const button = element("button", "reset", "Reset");
+			button.type = "button";
+			button.addEventListener("click", () => commit(`Reset ${name}? Their Score goes back to 0 and their Card is cleared.`,
+				`reset ${name}`, `Reset ${name}.`, (batch) => resetPlayer(batch, standing.initials)));
+			return button;
+		};
+
+		endOrResume.addEventListener("click", () => {
+			const isEnding = !isEnded;
+			commit(
+				isEnding
+					? "End the game? The Leaderboard stops changing, but Players can still Tick their Cards."
+					: "Resume the game? Cards publish their Scores again, including Ticks made while the game had ended.",
+				isEnding ? "end the game" : "resume the game",
+				isEnding ? "Ended the game." : "Resumed the game.",
+				(batch) => batch.set(gameDoc, { ended: isEnding }, { merge: true })
+			);
+		});
+
+		resetGame.addEventListener("click", () => commit(
+			"Reset the game? Every Score goes back to 0, every Card is cleared and the game is resumed.",
+			"reset the game",
+			"Reset the game.",
+			(batch) => {
+				batch.set(gameDoc, { ended: false }, { merge: true });
+				roster.map(normalizeInitials).forEach((player) => resetPlayer(batch, player));
+			}
+		));
+
+		firestore.onSnapshot(gameDoc, (snapshot) => {
+			isEnded = snapshot.data()?.ended === true;
+			gameState.textContent = isEnded ? "The game has ended." : "The game is running.";
+			endOrResume.textContent = isEnded ? "Resume game" : "End game";
+			setControlsEnabled(true);
+		}, (error) => {
+			gameState.textContent = `The game is unavailable: ${error.message}`;
+			setControlsEnabled(false);
+		});
+
+		firestore.onSnapshot(players, (snapshot) => {
+			const docs = new Map(snapshot.docs.map((doc) => [doc.id, doc.data({ serverTimestamps: "estimate" })]));
+			renderStandings(list, rankPlayers(roster, docs), undefined, resetButton);
+			status.hidden = true;
+			list.hidden = false;
+		}, (error) => {
+			status.textContent = `The Players are unavailable: ${error.message}`;
+			status.hidden = false;
+			list.hidden = true;
+		});
 	}
 
 	// ---------- Sausage Rain ----------
@@ -503,8 +683,13 @@
 		document.body.append(canvas);
 		const context = canvas.getContext("2d");
 		const sausageSprite = loadSprite("sausage.png");
-		// The hand pictures are only fetched once something flies.
+		// The list of hand pictures loads right away, but the pictures are only fetched once something flies.
+		// Until the list has loaded, only sausages fly.
+		let handFiles = [];
 		let handSprites = null;
+		loadJson("hands.json").then((files) => {
+			handFiles = files;
+		}).catch(() => {});
 		const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 		let sausages = [];
 		let frameId = 0;
@@ -524,10 +709,10 @@
 		}
 
 		function pickSprite() {
-			if (Math.random() >= FLYING_HAND_SHARE) {
+			if (!handFiles.length || Math.random() >= FLYING_HAND_SHARE) {
 				return sausageSprite;
 			}
-			handSprites = handSprites || FLYING_HAND_FILES.map(loadSprite);
+			handSprites = handSprites || handFiles.map((file) => loadSprite(`hands/${encodeURIComponent(file)}`));
 			return handSprites[Math.floor(Math.random() * handSprites.length)];
 		}
 

@@ -1,6 +1,7 @@
 # Generates a Card page at bingo/<initials>/index.html for every Player in roster.json,
 # and removes generated Card pages for Players no longer in the Roster.
-# Run it after editing roster.json or the title in game.json, then commit the result.
+# Also lists every picture in bingo/hands/ in hands.json, for the hands that fly with the sausages.
+# Run it after editing roster.json, the title in game.json or the pictures in bingo/hands/, then commit the result.
 $ErrorActionPreference = 'Stop'
 
 $bingoDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
@@ -54,3 +55,10 @@ Get-ChildItem $bingoDir -Directory | Where-Object { $allInitials -notcontains $_
 		Write-Host "Removed stale Card page: bingo/$($_.Name)/"
 	}
 }
+
+$handFiles = @(Get-ChildItem (Join-Path $bingoDir 'hands') -File |
+	Where-Object { $_.Extension -in '.png', '.jpg', '.jpeg', '.gif', '.webp' } |
+	Sort-Object Name |
+	ForEach-Object { $_.Name })
+[System.IO.File]::WriteAllText((Join-Path $bingoDir 'hands.json'), (ConvertTo-Json -InputObject $handFiles -Compress) + "`n", $utf8NoBom)
+Write-Host "Hand pictures: $($handFiles.Count) listed in bingo/hands.json"

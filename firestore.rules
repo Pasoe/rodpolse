@@ -2,12 +2,22 @@ rules_version = '2';
 
 // Paste into Firebase console > Firestore Database > Rules, then Publish.
 // The bingo Leaderboard (bingo/bingo.js): anyone can read, and writes are only checked for shape.
+// The Boss page Resets a Player by writing score 0 and counting up resets, and ends or resumes the game through the
+// game document. While the game has ended only Resets can change a Player. The Boss Password is only checked in the
+// browser, so these rules can't tell the Boss apart from anyone else.
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /games/{game} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['ended'])
+        && request.resource.data.ended is bool;
+    }
+
     match /games/{game}/players/{player} {
       allow read: if true;
+      // isReset() goes first so a Reset skips the game lookup, keeping a whole-game Reset within the access call limit.
       allow create, update: if player.matches('[a-z0-9-]+')
-        && request.resource.data.keys().hasOnly(['score', 'ticksToGo', 'reachedAt'])
+        && request.resource.data.keys().hasOnly(['score', 'ticksToGo', 'reachedAt', 'resets'])
         && request.resource.data.score is int
         && request.resource.data.score >= 0
         && request.resource.data.score <= 4
@@ -17,7 +27,22 @@ service cloud.firestore {
             && request.resource.data.ticksToGo >= 0
             && request.resource.data.ticksToGo <= 24))
         && (!('reachedAt' in request.resource.data)
-          || request.resource.data.reachedAt.keys().hasOnly(['1', '2', '3', '4']));
+          || request.resource.data.reachedAt.keys().hasOnly(['1', '2', '3', '4']))
+        && (!('resets' in request.resource.data)
+          || (request.resource.data.resets is int && request.resource.data.resets >= 0))
+        && (isReset() || !isEnded(game));
+    }
+
+    // A Reset by the Boss: Score back to 0 without reachedAt, and resets counted up by one.
+    function isReset() {
+      return request.resource.data.score == 0
+        && !('reachedAt' in request.resource.data)
+        && request.resource.data.get('resets', 0) == (resource == null ? 0 : resource.data.get('resets', 0)) + 1;
+    }
+
+    function isEnded(game) {
+      let gamePath = /databases/$(database)/documents/games/$(game);
+      return exists(gamePath) && get(gamePath).data.get('ended', false) == true;
     }
   }
 }

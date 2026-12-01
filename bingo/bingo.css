@@ -194,7 +194,7 @@ body {
 	content: "";
 	position: absolute;
 	inset: 7%;
-	background: url("hand-stamp.png") center / contain no-repeat;
+	background: url("hands/hand-stamp.png") center / contain no-repeat;
 	opacity: 0.6;
 	transform: translate(var(--dauber-x, 0), var(--dauber-y, 0)) rotate(var(--dauber-turn, 0deg)) scaleX(var(--dauber-flip, 1)) scale(0);
 	transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1);
@@ -328,6 +328,13 @@ summary.leaderboard-title {
 	opacity: 0.7;
 }
 
+.ended-note {
+	margin: 10px 0 0;
+	color: var(--gold);
+	font-size: 0.9rem;
+	text-align: center;
+}
+
 .standings {
 	margin: 10px 0 0;
 	padding: 0;
@@ -445,6 +452,60 @@ summary.leaderboard-title {
 
 .entry .gate {
 	padding-top: 0;
+}
+
+/* ---------- Boss page ---------- */
+
+.boss .header {
+	margin-bottom: 16px;
+}
+
+.boss .standing {
+	grid-template-columns: 2em 1fr auto 1.5em auto;
+	align-items: center;
+}
+
+.boss-controls {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+}
+
+.game-state {
+	grid-column: 1 / -1;
+	margin: 0;
+	font-weight: 700;
+	text-align: center;
+}
+
+.reset,
+.boss-action {
+	border: 0;
+	border-radius: 8px;
+	background: var(--sausage);
+	color: #fff;
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.reset {
+	padding: 4px 10px;
+	font-size: 0.85rem;
+}
+
+.boss-action {
+	padding: 10px;
+}
+
+.boss-action:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.boss-note {
+	min-height: 1.2em;
+	text-align: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

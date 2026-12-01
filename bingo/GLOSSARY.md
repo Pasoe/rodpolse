@@ -16,6 +16,21 @@ The list of Players in the game, by their initials.
 **Password**:
 The word shared within the team that unlocks the game. Each device asks for it once.
 
+**Boss**:
+The person running the game, who can Reset Players.
+_Avoid_: admin
+
+**Boss Password**:
+A second word, known only to the Boss, that unlocks the Boss's page. It is not the same as the Password.
+
+**Reset**:
+The Boss clearing a Player's Ticks and setting their Score back to 0. A closed Card is cleared the next time it is opened.
+Resetting the game Resets every Player and resumes the game.
+
+**End**:
+The Boss stopping the game. Cards can still be Ticked, but the Leaderboard stops changing until the Boss resumes the game.
+_Avoid_: stop, pause, freeze
+
 **Card**:
 A Player's personal 5×5 grid of Squares, different from every other Player's.
 _Avoid_: plate, board, plade
