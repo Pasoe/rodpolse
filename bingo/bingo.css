@@ -122,6 +122,19 @@ body {
 	height: 100%;
 	overflow: visible;
 	pointer-events: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* Garland hands inflate when clicked, see createHandPops in bingo.js. */
+.garland-hand {
+	cursor: pointer;
+	pointer-events: auto;
+	touch-action: manipulation;
+}
+
+.garland-hand.regrowing {
+	pointer-events: none;
 }
 
 .card {

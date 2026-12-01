@@ -40,6 +40,10 @@
 	const HAND_REACH = fractalReach(0);
 	// Hand markup is in hand-sized units, so it is the same for every garland and only built once.
 	const handMarkupCache = [];
+	// Each click inflates a garland hand a little and the last one bursts it into sausages. A burst hand slowly grows
+	// back, and a hand left alone deflates one click at a time. Times are in seconds.
+	const HAND_POP = { clicks: 8, growthPerClick: 0.07, deflateDelay: 1, deflateStep: 0.5, burstSausages: 36, minRegrow: 15, maxRegrow: 30 };
+	const HAND_BOUNCE = "transform 0.3s cubic-bezier(0.3, 2.2, 0.5, 1)";
 	// A few needles are decorated: some end in a tiny sausage hand, some sprout two mini sausages.
 	const NEEDLE_HAND_SHARE = 0.05;
 	const NEEDLE_TWIG_SHARE = 0.4;
@@ -51,6 +55,7 @@
 	const BREEZE = { minPause: 3, maxPause: 10, gustSeconds: 2.6, speed: 420, flutterHz: 1.3 };
 	// How far each kind of sausage leans in the strongest gust, in degrees.
 	const SWAY_DEGREES = { needle: 7, finger: 3.5, hand: 1.8, bow: 3 };
+	const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 	const baseUrl = new URL(".", document.currentScript.src);
 
 	const app = document.getElementById("app");
@@ -66,7 +71,7 @@
 	function initEntry() {
 		const form = document.querySelector(".entry-form");
 		const error = form.querySelector(".error");
-		mountGarland(document.querySelector(".frame"));
+		mountGarland(document.querySelector(".frame"), createSausageSky());
 
 		form.addEventListener("submit", async (event) => {
 			event.preventDefault();
@@ -106,7 +111,7 @@
 		const squares = dealCard(itemPool, seedText);
 		const ticks = createTickStore(`bingo:${seedText}`, squares);
 		const view = buildCardView(player, game.title, squares, game.freeSquare, mulberry32(xmur3(seedText)()));
-		const rain = createSausageRain();
+		const sky = createSausageSky();
 		const announce = createToast(view.toast);
 
 		document.title = `${player.toUpperCase()} – ${game.title}`;
@@ -121,10 +126,10 @@
 			ticks.toggle(view.squares.indexOf(square));
 			const after = evaluate(ticks.ticked);
 			renderState(view, ticks.ticked, after);
-			celebrate(before, after, rain, announce);
+			celebrate(before, after, sky.rain, announce);
 		});
 
-		mountGarland(view.frame);
+		mountGarland(view.frame, sky);
 		observeSize(view.card, () => view.squares.forEach(fitText));
 	}
 
@@ -233,11 +238,16 @@
 
 		const frame = element("div", "frame");
 		frame.append(card);
+		const leaderboard = element("details", "leaderboard");
+		const summary = element("summary", "leaderboard-title", "Leaderboard");
+		const ownRank = element("span", "own-rank");
+		summary.append(ownRank);
+		leaderboard.append(summary);
 		const toast = element("p", "toast");
 		toast.setAttribute("role", "status");
-		app.replaceChildren(header, frame, toast);
+		app.replaceChildren(header, frame, leaderboard, toast);
 
-		return { card, frame, toast, score, pips: [...pips.children], squares: squareElements };
+		return { card, frame, leaderboard, ownRank, toast, score, pips: [...pips.children], squares: squareElements };
 	}
 
 	function renderState(view, ticked, result) {
@@ -292,7 +302,8 @@
 
 	// ---------- Sausage Rain ----------
 
-	function createSausageRain() {
+	// One full-screen canvas for flying sausages: the Sausage Rain, and the bursts of popped garland hands.
+	function createSausageSky() {
 		const canvas = element("canvas", "rain");
 		canvas.setAttribute("aria-hidden", "true");
 		document.body.append(canvas);
@@ -318,9 +329,10 @@
 			context.clearRect(0, 0, innerWidth, innerHeight);
 			sausages = sausages.filter((sausage) => sausage.y - sausage.size < innerHeight);
 			for (const sausage of sausages) {
-				sausage.y += sausage.speed * seconds;
+				sausage.vy += sausage.gravity * seconds;
+				sausage.y += sausage.vy * seconds;
 				sausage.swayPhase += seconds * 2;
-				sausage.x += (sausage.drift + Math.sin(sausage.swayPhase) * 40) * seconds;
+				sausage.x += (sausage.vx + Math.sin(sausage.swayPhase) * sausage.sway) * seconds;
 				sausage.angle += sausage.spin * seconds;
 				if (sausage.y + sausage.size < 0 || !sprite.complete) {
 					continue;
@@ -334,30 +346,59 @@
 			frameId = sausages.length ? requestAnimationFrame(step) : 0;
 		}
 
-		window.addEventListener("resize", () => frameId && resize());
-
-		return (count) => {
-			const total = reducedMotion.matches ? Math.ceil(count / 4) : count;
-			const spread = count >= RAIN_SAUSAGES.fullCard ? 2 : 0.8;
+		function start() {
 			if (!frameId) {
 				resize();
-			}
-			for (let i = 0; i < total; i++) {
-				const size = 36 + Math.random() * 44;
-				sausages.push({
-					x: Math.random() * innerWidth,
-					y: -size - Math.random() * innerHeight * spread,
-					size,
-					speed: 220 + Math.random() * 240,
-					drift: (Math.random() - 0.5) * 60,
-					angle: Math.random() * Math.PI * 2,
-					spin: (Math.random() - 0.5) * 5,
-					swayPhase: Math.random() * Math.PI * 2
-				});
-			}
-			if (!frameId) {
 				lastTime = performance.now();
 				frameId = requestAnimationFrame(step);
+			}
+		}
+
+		const shownCount = (count) => (reducedMotion.matches ? Math.ceil(count / 4) : count);
+
+		window.addEventListener("resize", () => frameId && resize());
+
+		return {
+			rain(count) {
+				const spread = count >= RAIN_SAUSAGES.fullCard ? 2 : 0.8;
+				const total = shownCount(count);
+				for (let i = 0; i < total; i++) {
+					const size = 36 + Math.random() * 44;
+					sausages.push({
+						x: Math.random() * innerWidth,
+						y: -size - Math.random() * innerHeight * spread,
+						size,
+						vx: (Math.random() - 0.5) * 60,
+						vy: 220 + Math.random() * 240,
+						gravity: 0,
+						sway: 40,
+						angle: Math.random() * Math.PI * 2,
+						spin: (Math.random() - 0.5) * 5,
+						swayPhase: Math.random() * Math.PI * 2
+					});
+				}
+				start();
+			},
+			// Sausages flung out in every direction from a point on the screen, then falling under gravity.
+			burst(x, y, count) {
+				const total = shownCount(count);
+				for (let i = 0; i < total; i++) {
+					const direction = Math.random() * Math.PI * 2;
+					const speed = 150 + Math.random() * 450;
+					sausages.push({
+						x,
+						y,
+						size: 22 + Math.random() * 30,
+						vx: Math.cos(direction) * speed,
+						vy: Math.sin(direction) * speed - 250,
+						gravity: 1100,
+						sway: 0,
+						angle: Math.random() * Math.PI * 2,
+						spin: (Math.random() - 0.5) * 12,
+						swayPhase: 0
+					});
+				}
+				start();
 			}
 		};
 	}
@@ -374,12 +415,13 @@
 
 	// ---------- Sausage garland ----------
 
-	function mountGarland(frame) {
+	function mountGarland(frame, sky) {
 		const svg = document.createElementNS(SVG_NS, "svg");
 		svg.setAttribute("class", "garland");
 		svg.setAttribute("aria-hidden", "true");
 		frame.append(svg);
 		const breeze = createBreeze();
+		const handPops = createHandPops(svg, sky.burst);
 		const draw = () => {
 			const box = frame.getBoundingClientRect();
 			const pad = parseFloat(getComputedStyle(frame).paddingLeft);
@@ -387,8 +429,76 @@
 			svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
 			svg.innerHTML = garlandMarkup(box.width, box.height, pad, sideRoom);
 			breeze.setSwayers(svg, box.width);
+			handPops.setHands();
 		};
 		window.addEventListener("resize", observeSize(frame, draw));
+	}
+
+	// Clickable garland hands that inflate, burst and grow back. Their state outlives redraws of the garland.
+	function createHandPops(svg, burst) {
+		const hands = HAND_SPOTS.map(() => ({ node: null, inflation: 0, deflateTimer: 0, regrowStart: 0, regrowMs: 0 }));
+
+		svg.addEventListener("click", (event) => {
+			const node = event.target.closest(".garland-hand");
+			if (node) {
+				poke(hands[node.getAttribute("data-hand")]);
+			}
+		});
+
+		function poke(hand) {
+			clearTimeout(hand.deflateTimer);
+			if (hand.inflation + 1 < HAND_POP.clicks) {
+				setInflation(hand, hand.inflation + 1, HAND_BOUNCE);
+				hand.deflateTimer = setTimeout(() => deflate(hand), HAND_POP.deflateDelay * 1000);
+				return;
+			}
+			const box = hand.node.getBoundingClientRect();
+			burst(box.left + box.width / 2, box.top + box.height / 2, HAND_POP.burstSausages);
+			setInflation(hand, 0, "none");
+			hand.regrowStart = performance.now();
+			hand.regrowMs = (HAND_POP.minRegrow + Math.random() * (HAND_POP.maxRegrow - HAND_POP.minRegrow)) * 1000;
+			showRegrowth(hand);
+			setTimeout(() => hand.node && hand.node.classList.remove("regrowing"), hand.regrowMs);
+		}
+
+		function deflate(hand) {
+			if (hand.inflation > 0) {
+				setInflation(hand, hand.inflation - 1, `transform ${HAND_POP.deflateStep}s linear`);
+				hand.deflateTimer = setTimeout(() => deflate(hand), HAND_POP.deflateStep * 1000);
+			}
+		}
+
+		function setInflation(hand, inflation, transition) {
+			hand.inflation = inflation;
+			if (hand.node) {
+				hand.node.style.transition = transition;
+				hand.node.style.transform = `scale(${1 + inflation * HAND_POP.growthPerClick})`;
+			}
+		}
+
+		// A burst hand grows back from nothing and can't be clicked until it is whole again.
+		function showRegrowth(hand) {
+			const elapsed = performance.now() - hand.regrowStart;
+			const isRegrowing = elapsed < hand.regrowMs;
+			hand.node.classList.toggle("regrowing", isRegrowing);
+			if (isRegrowing) {
+				hand.node.animate([{ transform: "scale(0)" }, { transform: "scale(1)" }], hand.regrowMs).currentTime = elapsed;
+			}
+		}
+
+		return {
+			setHands() {
+				hands.forEach((hand) => {
+					hand.node = null;
+				});
+				for (const node of svg.querySelectorAll(".garland-hand")) {
+					const hand = hands[node.getAttribute("data-hand")];
+					hand.node = node;
+					setInflation(hand, hand.inflation, "none");
+					showRegrowth(hand);
+				}
+			}
+		};
 	}
 
 	// Occasional gusts that sweep across the garland from one side and settle again. Between gusts nothing moves or redraws.
@@ -469,8 +579,8 @@
 		const handSize = pad * HAND_SIZE;
 		const sideHandsFit = sideRoom >= HAND_REACH * handSize - inset;
 		const handSpots = HAND_SPOTS
-			.filter(([edge]) => sideHandsFit || edge % 2 === 0)
-			.map(([edge, fraction, tilt]) => ({ distance: path.straights[edge].start + path.straights[edge].length * fraction, tilt }));
+			.map(([edge, fraction, tilt], id) => ({ id, edge, distance: path.straights[edge].start + path.straights[edge].length * fraction, tilt }))
+			.filter(({ edge }) => sideHandsFit || edge % 2 === 0);
 		const isNearHand = (distance) => handSpots.some((spot) => Math.abs(distance - spot.distance) < pad * 0.35);
 
 		const needles = [];
@@ -515,10 +625,10 @@
 			links.push(`<line x1="${round(point.x + point.nx * half)}" y1="${round(point.y + point.ny * half)}" x2="${round(point.x - point.nx * half)}" y2="${round(point.y - point.ny * half)}" stroke="#4a0f07" stroke-width="${round(Math.max(1.5, stemWidth * 0.18))}" stroke-linecap="round"/>`);
 		}
 
-		const hands = handSpots.map(({ distance, tilt }) => {
+		const hands = handSpots.map(({ id, distance, tilt }) => {
 			const point = waved(distance);
 			const rotation = (Math.atan2(point.nx, -point.ny) * 180) / Math.PI + tilt;
-			return fractalHandMarkup(point.x, point.y, rotation, handSize, tilt > 0);
+			return fractalHandMarkup(point.x, point.y, rotation, handSize, tilt > 0, id);
 		});
 
 		const cornerOffset = inset + radius * (1 - Math.SQRT1_2);
@@ -575,11 +685,14 @@
 		return markup;
 	}
 
-	// A sausage arm ending in a fractal hand, pointing up from its base at (0, 0) in hand-sized units.
-	function fractalHandMarkup(x, y, rotation, scale, isMirrored) {
+	// A sausage arm ending in a fractal hand, pointing up from its base at (0, 0) in hand-sized units. The hand can be
+	// clicked (see createHandPops), and a see-through circle over it makes it easy to hit.
+	function fractalHandMarkup(x, y, rotation, scale, isMirrored, id) {
 		const arm = unitSausage("M0 0.3L0 -0.02", 0.24, SAUSAGE_COLORS[1]);
+		const hitArea = '<circle cy="-0.45" r="0.55" fill="transparent"/>';
 		return `<g data-x="${round(x)}" transform="translate(${round(x)} ${round(y)}) rotate(${round(rotation)}) scale(${round(scale)})">`
-			+ `<g data-sway="hand"><g${isMirrored ? ' transform="scale(-1 1)"' : ""}>${arm}${handLevelMarkup(0)}</g></g></g>`;
+			+ `<g data-sway="hand"><g class="garland-hand" data-hand="${id}">${hitArea}`
+			+ `<g${isMirrored ? ' transform="scale(-1 1)"' : ""}>${arm}${handLevelMarkup(0)}</g></g></g></g>`;
 	}
 
 	// The tiniest hands are shared through <use>. CSS animations don't run inside <use> copies, so the bigger levels are inlined.
