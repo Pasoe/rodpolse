@@ -11,7 +11,7 @@ A team member taking part in the game, identified by their initials.
 _Avoid_: user, participant
 
 **Roster**:
-The list of Players in the game.
+The list of Players in the game, by their initials.
 
 **Card**:
 A Player's personal 5×5 grid of Squares, different from every other Player's.

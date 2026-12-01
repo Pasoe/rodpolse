@@ -29,9 +29,9 @@ $roster = Get-Content (Join-Path $bingoDir 'roster.json') -Raw -Encoding UTF8 | 
 $allInitials = @()
 
 foreach ($player in $roster) {
-	$initials = "$($player.initials)".Trim().ToLowerInvariant()
+	$initials = "$player".Trim().ToLowerInvariant()
 	if ($initials -notmatch '^[a-z0-9-]+$') {
-		throw "Invalid initials '$($player.initials)': use only letters a-z, digits and '-'."
+		throw "Invalid initials '$player': use only letters a-z, digits and '-'."
 	}
 	if ($allInitials -contains $initials) {
 		throw "Duplicate initials '$initials' in roster.json."
