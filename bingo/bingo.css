@@ -182,7 +182,12 @@ body {
 	overflow-wrap: normal;
 }
 
+.square.squeeze {
+	padding: 2px;
+}
+
 .square.squeeze .text {
+	line-height: 1.05;
 	overflow-wrap: anywhere;
 	hyphens: auto;
 	-webkit-hyphens: auto;

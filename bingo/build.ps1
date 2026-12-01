@@ -1,6 +1,6 @@
 # Generates a Card page at bingo/<initials>/index.html for every Player in roster.json,
 # and removes generated Card pages for Players no longer in the Roster.
-# Run it after editing roster.json, then commit the result.
+# Run it after editing roster.json or the title in game.json, then commit the result.
 $ErrorActionPreference = 'Stop'
 
 $bingoDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
@@ -15,7 +15,7 @@ $template = @'
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="generator" content="bingo/build.ps1">
 	<meta name="bingo-player" content="__INITIALS__">
-	<title>Christmas Bingo</title>
+	<title>__TITLE__</title>
 	<link rel="stylesheet" href="../bingo.css">
 </head>
 <body>
@@ -26,6 +26,8 @@ $template = @'
 '@
 
 $roster = Get-Content (Join-Path $bingoDir 'roster.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$game = Get-Content (Join-Path $bingoDir 'game.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$template = $template.Replace('__TITLE__', [System.Net.WebUtility]::HtmlEncode($game.title))
 $allInitials = @()
 
 foreach ($player in $roster) {

@@ -13,6 +13,7 @@
 	const LINES = buildLines();
 	const RAIN_SAUSAGES = { line: 30, milestone: 90, fullCard: 260 };
 	const MIN_FONT_PX = 7;
+	const SQUEEZED_MIN_FONT_PX = 4.5;
 	const MAX_FONT_PX = 18;
 	const SVG_NS = "http://www.w3.org/2000/svg";
 	const SAUSAGE_COLORS = ["#c93a24", "#d9472d", "#b5301d", "#e25a3a"];
@@ -104,11 +105,11 @@
 		const seedText = `${game.salt}|${player}`;
 		const squares = dealCard(itemPool, seedText);
 		const ticks = createTickStore(`bingo:${seedText}`, squares);
-		const view = buildCardView(player, squares, game.freeSquare, mulberry32(xmur3(seedText)()));
+		const view = buildCardView(player, game.title, squares, game.freeSquare, mulberry32(xmur3(seedText)()));
 		const rain = createSausageRain();
 		const announce = createToast(view.toast);
 
-		document.title = `${player.toUpperCase()} – Christmas Bingo`;
+		document.title = `${player.toUpperCase()} – ${game.title}`;
 		renderState(view, ticks.ticked, evaluate(ticks.ticked));
 
 		view.card.addEventListener("click", (event) => {
@@ -205,12 +206,12 @@
 		}
 	}
 
-	function buildCardView(player, squares, freeSquareText, random) {
+	function buildCardView(player, title, squares, freeSquareText, random) {
 		const header = element("header", "header");
 		const score = element("p", "score");
 		const pips = element("ol", "pips");
 		MILESTONES.forEach((milestone) => pips.append(element("li", "pip", milestone.label)));
-		header.append(element("p", "title", "Christmas Bingo"), element("h1", "player", player.toUpperCase()), score, pips);
+		header.append(element("p", "title", title), element("h1", "player", player.toUpperCase()), score, pips);
 
 		const card = element("div", "card");
 		card.setAttribute("role", "group");
@@ -252,21 +253,28 @@
 		view.pips.forEach((pip, index) => pip.classList.toggle("reached", result.milestones[index]));
 	}
 
-	// Shrinks an Item's text until it fits its Square; words are only broken when one is too wide even at the smallest size.
+	// Shrinks an Item's text until it fits its Square. An Item that doesn't fit at the normal minimum size gets
+	// "squeezed": tighter spacing, broken words and an even smaller minimum, so it always shows in full.
 	function fitText(square) {
 		const text = square.firstElementChild;
-		const style = getComputedStyle(square);
-		const maxHeight = square.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+		let maxHeight = 0;
+		const measure = () => {
+			const style = getComputedStyle(square);
+			maxHeight = square.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+		};
 		const fits = (size) => {
 			text.style.fontSize = `${size}px`;
 			return text.scrollWidth <= text.clientWidth && text.offsetHeight <= maxHeight;
 		};
 
 		square.classList.remove("squeeze");
+		measure();
+		let low = MIN_FONT_PX;
 		if (!fits(MIN_FONT_PX)) {
 			square.classList.add("squeeze");
+			measure();
+			low = SQUEEZED_MIN_FONT_PX;
 		}
-		let low = MIN_FONT_PX;
 		let high = Math.max(MIN_FONT_PX, Math.min(MAX_FONT_PX, square.clientWidth * 0.24));
 		if (fits(high)) {
 			return;
@@ -755,7 +763,7 @@
 
 	function showMessage(text) {
 		const message = element("div", "message");
-		const link = element("a", "", "Back to Christmas Bingo");
+		const link = element("a", "", "Back to the start page");
 		link.href = baseUrl.href;
 		message.append(element("p", "", text), link);
 		app.replaceChildren(message);
