@@ -1,0 +1,23 @@
+rules_version = '2';
+
+// Paste into Firebase console > Firestore Database > Rules, then Publish.
+// The bingo Leaderboard (bingo/bingo.js): anyone can read, and writes are only checked for shape.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /games/{game}/players/{player} {
+      allow read: if true;
+      allow create, update: if player.matches('[a-z0-9-]+')
+        && request.resource.data.keys().hasOnly(['score', 'ticksToGo', 'reachedAt'])
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= 4
+        && (!('ticksToGo' in request.resource.data)
+          || request.resource.data.ticksToGo == null
+          || (request.resource.data.ticksToGo is int
+            && request.resource.data.ticksToGo >= 0
+            && request.resource.data.ticksToGo <= 24))
+        && (!('reachedAt' in request.resource.data)
+          || request.resource.data.reachedAt.keys().hasOnly(['1', '2', '3', '4']));
+    }
+  }
+}

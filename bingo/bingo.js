@@ -11,7 +11,15 @@
 		{ label: "Full Card", isReached: (lineCount, isFullCard) => isFullCard }
 	];
 	const LINES = buildLines();
-	const RAIN_SAUSAGES = { line: 30, milestone: 90, fullCard: 260 };
+	const RAIN_SAUSAGES = { milestone: 90, fullCard: 260 };
+	// The Leaderboard shows Ticks to Go only this close to the next Point; a Full Card is further off than a Line.
+	const MAX_SHOWN_TICKS_TO_GO = { line: 2, fullCard: 4 };
+	// A share of the flying sausages are hands instead, picked at random from these pictures.
+	const FLYING_HAND_SHARE = 0.25;
+	const FLYING_HAND_FILES = [
+		"hand-cursor.png", "hand-dolphin.png", "hand-drawing.png", "hand-knee.png", "hand-minecraft.png",
+		"hand-pointing.png", "hand-sad-face.png", "hand-spiderman.png", "hand-stamp.png", "hand-tiny-hands.png"
+	];
 	const MIN_FONT_PX = 7;
 	const SQUEEZED_MIN_FONT_PX = 4.5;
 	const MAX_FONT_PX = 18;
@@ -56,14 +64,75 @@
 	// How far each kind of sausage leans in the strongest gust, in degrees.
 	const SWAY_DEGREES = { needle: 7, finger: 3.5, hand: 1.8, bow: 3 };
 	const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
+	// Must match the prefix in set-password.ps1.
+	const PASSWORD_PREFIX = "bingo-password|";
+	const PASSWORD_STORAGE_KEY = "bingo:password";
 	const baseUrl = new URL(".", document.currentScript.src);
 
 	const app = document.getElementById("app");
 	const playerMeta = document.querySelector('meta[name="bingo-player"]');
-	if (playerMeta) {
-		initCard(playerMeta.content).catch((error) => showMessage(error.message));
-	} else {
-		initEntry();
+	unlock()
+		.then(() => (playerMeta ? initCard(playerMeta.content) : initEntry()))
+		.catch((error) => showMessage(error.message));
+
+	// ---------- Password ----------
+
+	// Hides the page until the Password is entered. A device remembers the Password's hash, so it only asks again
+	// after a new passwordHash is deployed in game.json. Without a passwordHash the game is open.
+	async function unlock() {
+		const content = [...app.childNodes];
+		app.replaceChildren();
+		const { passwordHash } = await loadJson("game.json");
+		if (passwordHash && readStorage(PASSWORD_STORAGE_KEY) !== passwordHash) {
+			await askPassword(passwordHash);
+		}
+		app.replaceChildren(...content);
+	}
+
+	function askPassword(passwordHash) {
+		return new Promise((resolve) => {
+			const form = element("form", "entry-form");
+			const label = element("label", "", "Password");
+			label.htmlFor = "password";
+			const input = element("input");
+			Object.assign(input, { id: "password", name: "password", type: "password", autocomplete: "current-password", required: true });
+			const error = element("p", "error");
+			error.setAttribute("role", "alert");
+			form.append(label, input, element("button", "", "Unlock"), error);
+			const gate = element("div", "gate");
+			gate.append(form);
+			app.replaceChildren(gate);
+			input.focus();
+
+			form.addEventListener("submit", async (event) => {
+				event.preventDefault();
+				if ((await hashPassword(input.value)) === passwordHash) {
+					try {
+						localStorage.setItem(PASSWORD_STORAGE_KEY, passwordHash);
+					} catch {
+						// Private browsing can block storage; the device then asks again on the next page.
+					}
+					resolve();
+				} else {
+					error.textContent = "Wrong password.";
+					input.select();
+				}
+			});
+		});
+	}
+
+	async function hashPassword(password) {
+		const bytes = new TextEncoder().encode(PASSWORD_PREFIX + password.trim());
+		const hash = await crypto.subtle.digest("SHA-256", bytes);
+		return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+	}
+
+	function readStorage(key) {
+		try {
+			return localStorage.getItem(key);
+		} catch {
+			return null;
+		}
 	}
 
 	// ---------- Entry page ----------
@@ -72,6 +141,13 @@
 		const form = document.querySelector(".entry-form");
 		const error = form.querySelector(".error");
 		mountGarland(document.querySelector(".frame"), createSausageSky());
+
+		const leaderboard = element("section", "leaderboard");
+		leaderboard.append(element("h2", "leaderboard-title", "Leaderboard"));
+		app.append(leaderboard);
+		Promise.all([loadJson("game.json"), loadJson("roster.json")])
+			.then(([game, roster]) => showLeaderboard(leaderboard, game.salt, roster))
+			.catch(() => leaderboard.remove());
 
 		form.addEventListener("submit", async (event) => {
 			event.preventDefault();
@@ -116,6 +192,10 @@
 
 		document.title = `${player.toUpperCase()} – ${game.title}`;
 		renderState(view, ticks.ticked, evaluate(ticks.ticked));
+		const publishScore = showLeaderboard(view.leaderboard, game.salt, roster, player, (standing) => {
+			view.ownRank.textContent = `#${standing.rank}`;
+		});
+		publishScore(evaluate(ticks.ticked));
 
 		view.card.addEventListener("click", (event) => {
 			const square = event.target.closest("button.square");
@@ -127,6 +207,7 @@
 			const after = evaluate(ticks.ticked);
 			renderState(view, ticks.ticked, after);
 			celebrate(before, after, sky.rain, announce);
+			publishScore(after);
 		});
 
 		mountGarland(view.frame, sky);
@@ -189,26 +270,28 @@
 		const lines = LINES.filter((line) => line.every((index) => ticked.has(index)));
 		const isFullCard = ticked.size === SQUARE_COUNT;
 		const milestones = MILESTONES.map((milestone) => milestone.isReached(lines.length, isFullCard));
-		return { lines, isFullCard, milestones, score: milestones.filter(Boolean).length };
+		const score = milestones.filter(Boolean).length;
+		return { lines, isFullCard, milestones, score, ticksToGo: ticksToNextPoint(ticked, lines, score) };
+	}
+
+	// The fewest Ticks that earn the next Point, or null on a Full Card. Every Milestone before the Full Card is one more
+	// Line, so it takes the Line with the fewest unticked Squares; the Full Card takes every unticked Square.
+	function ticksToNextPoint(ticked, lines, score) {
+		if (score === MILESTONES.length) {
+			return null;
+		}
+		if (score === MILESTONES.length - 1) {
+			return SQUARE_COUNT - ticked.size;
+		}
+		return Math.min(...LINES.filter((line) => !lines.includes(line)).map((line) => line.filter((index) => !ticked.has(index)).length));
 	}
 
 	function celebrate(before, after, rain, announce) {
-		const hasNewLine = after.lines.some((line) => !before.lines.includes(line));
-		if (!hasNewLine) {
+		if (after.score <= before.score) {
 			return;
 		}
-		const gained = after.score - before.score;
-		const pointsText = gained > 0 ? ` +${gained} Point${gained === 1 ? "" : "s"}` : "";
-		if (after.isFullCard) {
-			rain(RAIN_SAUSAGES.fullCard);
-			announce(`Full Card!${pointsText}`);
-		} else if (gained > 0) {
-			rain(RAIN_SAUSAGES.milestone);
-			announce(`${MILESTONES[after.milestones.lastIndexOf(true)].label}!${pointsText}`);
-		} else {
-			rain(RAIN_SAUSAGES.line);
-			announce("Line!");
-		}
+		rain(after.isFullCard ? RAIN_SAUSAGES.fullCard : RAIN_SAUSAGES.milestone);
+		announce(`${MILESTONES[after.milestones.lastIndexOf(true)].label}!`);
 	}
 
 	function buildCardView(player, title, squares, freeSquareText, random) {
@@ -235,6 +318,7 @@
 			card.append(square);
 			return square;
 		});
+		[...pips.children].forEach((pip) => pip.style.setProperty("--candle-turn", `${Math.round((random() - 0.5) * 30)}deg`));
 
 		const frame = element("div", "frame");
 		frame.append(card);
@@ -300,16 +384,127 @@
 		fits(low);
 	}
 
+	// ---------- Leaderboard ----------
+
+	// Ranks every Player live through Firestore. Each Player has a document games/<salt>/players/<initials> holding
+	// { score, ticksToGo, reachedAt: { "1": time, ... } }, with the server time each Score was reached. Ticks stay on the device.
+	// Returns a function that publishes the Player's latest evaluate() result.
+	function showLeaderboard(container, gameId, roster, player, onOwnStanding) {
+		const status = element("p", "leaderboard-status", "Loading…");
+		const list = element("ol", "standings");
+		list.hidden = true;
+		container.append(status, list);
+
+		let latest = null;
+		let publish = null;
+		const fail = () => {
+			status.textContent = "The Leaderboard is unavailable.";
+			status.hidden = false;
+			list.hidden = true;
+		};
+
+		connectFirestore().then(({ firestore, db }) => {
+			const players = firestore.collection(db, "games", gameId, "players");
+			firestore.onSnapshot(players, (snapshot) => {
+				const docs = new Map(snapshot.docs.map((doc) => [doc.id, doc.data({ serverTimestamps: "estimate" })]));
+				const standings = rankPlayers(roster, docs);
+				renderStandings(list, standings, player);
+				status.hidden = true;
+				list.hidden = false;
+				if (player) {
+					onOwnStanding(standings.find((standing) => standing.initials === player));
+					if (!publish) {
+						publish = createScorePublisher(firestore, firestore.doc(players, player), docs.get(player), fail);
+						publish(latest);
+					}
+				}
+			}, fail);
+		}).catch(fail);
+
+		return (result) => {
+			latest = result;
+			publish?.(result);
+		};
+	}
+
+	async function connectFirestore() {
+		const [config, { initializeApp }, firestore] = await Promise.all([
+			loadJson("firebase-config.json"),
+			import(`${FIREBASE_SDK}firebase-app.js`),
+			import(`${FIREBASE_SDK}firebase-firestore.js`)
+		]);
+		return { firestore, db: firestore.getFirestore(initializeApp(config)) };
+	}
+
+	// Writes only what changed since the last write, so a Score's reachedAt time stays the moment it was first reached.
+	function createScorePublisher(firestore, playerDoc, data, onError) {
+		let published = { score: data?.score ?? 0, ticksToGo: data?.ticksToGo };
+		const reached = new Set(Object.keys(data?.reachedAt ?? {}).map(Number));
+		return ({ score, ticksToGo }) => {
+			const reachedAt = {};
+			for (let points = 1; points <= MILESTONES.length; points++) {
+				if (points <= score && !reached.has(points)) {
+					reached.add(points);
+					reachedAt[points] = firestore.serverTimestamp();
+				} else if (points > score && reached.delete(points)) {
+					reachedAt[points] = firestore.deleteField();
+				}
+			}
+			const changes = Object.keys(reachedAt).length ? { score, ticksToGo, reachedAt } : { score, ticksToGo };
+			if (score === published.score && ticksToGo === published.ticksToGo && !changes.reachedAt) {
+				return;
+			}
+			published = { score, ticksToGo };
+			firestore.setDoc(playerDoc, changes, { merge: true }).catch(onError);
+		};
+	}
+
+	// Highest Score first; equal Scores rank by who reached them first. Players with the same Score and time share a rank.
+	function rankPlayers(roster, docs) {
+		const standings = roster.map(normalizeInitials).map((initials) => {
+			const data = docs.get(initials);
+			const score = data?.score ?? 0;
+			const reachedAt = data?.reachedAt?.[score];
+			return { initials, score, ticksToGo: data?.ticksToGo ?? null, time: reachedAt ? reachedAt.toMillis() : Infinity };
+		});
+		standings.sort((a, b) => b.score - a.score || a.time - b.time || a.initials.localeCompare(b.initials));
+		standings.forEach((standing, index) => {
+			const above = standings[index - 1];
+			standing.rank = above && above.score === standing.score && above.time === standing.time ? above.rank : index + 1;
+		});
+		return standings;
+	}
+
+	function renderStandings(list, standings, player) {
+		list.replaceChildren(...standings.map((standing) => {
+			const row = element("li", standing.initials === player ? "standing own" : "standing");
+			const next = MILESTONES[standing.score];
+			const maxShownTicksToGo = next === MILESTONES[MILESTONES.length - 1] ? MAX_SHOWN_TICKS_TO_GO.fullCard : MAX_SHOWN_TICKS_TO_GO.line;
+			const progress = !next
+				? `${MILESTONES[MILESTONES.length - 1].label}!`
+				: standing.ticksToGo === null || standing.ticksToGo > maxShownTicksToGo ? "" : `${standing.ticksToGo} away from ${next.label}`;
+			row.append(
+				element("span", "rank", String(standing.rank)),
+				element("span", "initials", standing.initials.toUpperCase()),
+				element("span", "progress", progress),
+				element("strong", "points", String(standing.score))
+			);
+			return row;
+		}));
+	}
+
 	// ---------- Sausage Rain ----------
 
 	// One full-screen canvas for flying sausages: the Sausage Rain, and the bursts of popped garland hands.
+	// A few of the flying sausages are hands.
 	function createSausageSky() {
 		const canvas = element("canvas", "rain");
 		canvas.setAttribute("aria-hidden", "true");
 		document.body.append(canvas);
 		const context = canvas.getContext("2d");
-		const sprite = new Image();
-		sprite.src = new URL("sausage.png", baseUrl).href;
+		const sausageSprite = loadSprite("sausage.png");
+		// The hand pictures are only fetched once something flies.
+		let handSprites = null;
 		const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 		let sausages = [];
 		let frameId = 0;
@@ -322,10 +517,23 @@
 			context.setTransform(ratio, 0, 0, ratio, 0, 0);
 		}
 
+		function loadSprite(file) {
+			const sprite = new Image();
+			sprite.src = new URL(file, baseUrl).href;
+			return sprite;
+		}
+
+		function pickSprite() {
+			if (Math.random() >= FLYING_HAND_SHARE) {
+				return sausageSprite;
+			}
+			handSprites = handSprites || FLYING_HAND_FILES.map(loadSprite);
+			return handSprites[Math.floor(Math.random() * handSprites.length)];
+		}
+
 		function step(now) {
 			const seconds = Math.min(0.05, (now - lastTime) / 1000);
 			lastTime = now;
-			const aspect = sprite.naturalWidth ? sprite.naturalHeight / sprite.naturalWidth : 1;
 			context.clearRect(0, 0, innerWidth, innerHeight);
 			sausages = sausages.filter((sausage) => sausage.y - sausage.size < innerHeight);
 			for (const sausage of sausages) {
@@ -334,13 +542,18 @@
 				sausage.swayPhase += seconds * 2;
 				sausage.x += (sausage.vx + Math.sin(sausage.swayPhase) * sausage.sway) * seconds;
 				sausage.angle += sausage.spin * seconds;
-				if (sausage.y + sausage.size < 0 || !sprite.complete) {
+				const sprite = sausage.sprite;
+				if (sausage.y + sausage.size < 0 || !sprite.complete || !sprite.naturalWidth) {
 					continue;
 				}
+				// Size is the longer side, so wide and tall pictures fly at about the same size.
+				const scale = sausage.size / Math.max(sprite.naturalWidth, sprite.naturalHeight);
+				const width = sprite.naturalWidth * scale;
+				const height = sprite.naturalHeight * scale;
 				context.save();
 				context.translate(sausage.x, sausage.y);
 				context.rotate(sausage.angle);
-				context.drawImage(sprite, -sausage.size / 2, (-sausage.size * aspect) / 2, sausage.size, sausage.size * aspect);
+				context.drawImage(sprite, -width / 2, -height / 2, width, height);
 				context.restore();
 			}
 			frameId = sausages.length ? requestAnimationFrame(step) : 0;
@@ -365,6 +578,7 @@
 				for (let i = 0; i < total; i++) {
 					const size = 36 + Math.random() * 44;
 					sausages.push({
+						sprite: pickSprite(),
 						x: Math.random() * innerWidth,
 						y: -size - Math.random() * innerHeight * spread,
 						size,
@@ -386,6 +600,7 @@
 					const direction = Math.random() * Math.PI * 2;
 					const speed = 150 + Math.random() * 450;
 					sausages.push({
+						sprite: pickSprite(),
 						x,
 						y,
 						size: 22 + Math.random() * 30,

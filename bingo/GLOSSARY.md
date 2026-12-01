@@ -13,6 +13,9 @@ _Avoid_: user, participant
 **Roster**:
 The list of Players in the game, by their initials.
 
+**Password**:
+The word shared within the team that unlocks the game. Each device asks for it once.
+
 **Card**:
 A Player's personal 5×5 grid of Squares, different from every other Player's.
 _Avoid_: plate, board, plade
@@ -54,6 +57,14 @@ What a Player holds for each Milestone their Card currently meets. Removing a Ti
 **Score**:
 A Player's total Points, from 0 to 4.
 
+**Ticks to Go**:
+The fewest Ticks a Player still needs for their next Point. A Full Card has none.
+_Avoid_: distance, remaining
+
+**Leaderboard**:
+Every Player ranked live by Score. Among equal Scores, the Player who reached that Score first ranks higher.
+_Avoid_: ranking, scoreboard
+
 **Sausage Rain**:
-The falling-sausage celebration shown when a Card completes a new Line.
+The falling-sausage celebration shown when a Card earns a Point.
 _Avoid_: confetti
