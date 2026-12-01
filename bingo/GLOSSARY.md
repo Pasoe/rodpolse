@@ -1,0 +1,59 @@
+# Christmas Bingo
+
+Bingo for the team's Christmas party. Squares hold things that might happen at the party, not numbers.
+
+## Language
+
+### Players and Cards
+
+**Player**:
+A team member taking part in the game, identified by their initials.
+_Avoid_: user, participant
+
+**Roster**:
+The list of Players in the game.
+
+**Card**:
+A Player's personal 5×5 grid of Squares, different from every other Player's.
+_Avoid_: plate, board, plade
+
+**Square**:
+One cell on a Card, holding one Item.
+_Avoid_: field, cell, felt
+
+**Free Square**:
+The centre Square of every Card. It holds no Item and always counts as Ticked.
+
+**Item**:
+A short description of something that might happen at the party.
+_Avoid_: option, event
+
+**Item Pool**:
+The fixed list of Items that every Card's Items are drawn from.
+
+### Play
+
+**Tick**:
+A Player's mark on a Square saying its Item has happened. A Tick can be removed.
+_Avoid_: check, mark, cross
+
+**Line**:
+Five Ticked Squares forming a full row, column or corner-to-corner diagonal of one Card.
+_Avoid_: row, bingo
+
+**Full Card**:
+A Card on which every Square is Ticked.
+_Avoid_: full plate, full house, blackout
+
+**Milestone**:
+One of four thresholds a Card can reach: 1 Line, 2 Lines, 3 Lines, Full Card.
+
+**Point**:
+What a Player holds for each Milestone their Card currently meets. Removing a Tick can lose a Point.
+
+**Score**:
+A Player's total Points, from 0 to 4.
+
+**Sausage Rain**:
+The falling-sausage celebration shown when a Card completes a new Line.
+_Avoid_: confetti

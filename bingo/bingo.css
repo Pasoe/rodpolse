@@ -1,0 +1,327 @@
+:root {
+	--green-dark: #0b3320;
+	--green: #15593a;
+	--paper: #fffaf0;
+	--paper-edge: #d8c8a4;
+	--ink: #2a1810;
+	--sausage: #d9472d;
+	--sausage-dark: #7d1d10;
+	--gold: #f4c95d;
+	--frame-pad: clamp(30px, 9vw, 48px);
+	color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	min-height: 100%;
+	background: var(--green-dark);
+}
+
+body {
+	min-height: 100vh;
+	margin: 0;
+	overflow-x: hidden;
+	background: radial-gradient(ellipse at 50% -10%, var(--green), var(--green-dark) 65%) no-repeat;
+	color: #fff;
+	font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.app {
+	max-width: 620px;
+	margin: 0 auto;
+	padding: 16px 6px 40px;
+}
+
+/* ---------- Header ---------- */
+
+.header {
+	text-align: center;
+}
+
+.title {
+	margin: 0;
+	color: var(--gold);
+	font-family: Georgia, "Times New Roman", serif;
+	font-size: 0.85rem;
+	letter-spacing: 0.2em;
+	text-transform: uppercase;
+}
+
+.player {
+	margin: 2px 0 4px;
+	font-size: 1.7rem;
+	line-height: 1.2;
+}
+
+.score {
+	margin: 0;
+	font-size: 1.05rem;
+}
+
+.score strong {
+	color: var(--gold);
+	font-size: 1.4rem;
+}
+
+.pips {
+	display: flex;
+	justify-content: center;
+	gap: 14px;
+	margin: 10px 0 4px;
+	padding: 0;
+	font-size: 0.72rem;
+	list-style: none;
+}
+
+.pip {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	opacity: 0.55;
+	transition: opacity 0.3s;
+}
+
+.pip::before {
+	content: "";
+	width: 16px;
+	height: 16px;
+	border: 2px solid var(--gold);
+	border-radius: 50%;
+	transition: background-color 0.3s, box-shadow 0.3s;
+}
+
+.pip.reached {
+	opacity: 1;
+}
+
+.pip.reached::before {
+	background: var(--gold);
+	box-shadow: 0 0 10px var(--gold);
+}
+
+/* ---------- Card ---------- */
+
+.frame {
+	position: relative;
+	padding: var(--frame-pad);
+}
+
+.garland {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	pointer-events: none;
+}
+
+.card {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 3px;
+	padding: 3px;
+	border-radius: 10px;
+	background: var(--paper-edge);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.square {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 0;
+	min-height: 0;
+	aspect-ratio: 1;
+	margin: 0;
+	padding: 4px;
+	overflow: hidden;
+	border: 0;
+	border-radius: 6px;
+	background: var(--paper);
+	color: var(--ink);
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* The bingo dauber. */
+.square::before {
+	content: "";
+	position: absolute;
+	inset: 8%;
+	border-radius: 50%;
+	background: radial-gradient(circle at 40% 35%, rgba(235, 50, 45, 0.5), rgba(200, 20, 30, 0.45) 70%);
+	box-shadow: inset 0 0 6px rgba(110, 0, 10, 0.35);
+	transform: translate(var(--dauber-x, 0), var(--dauber-y, 0)) scale(0);
+	transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.square.ticked::before {
+	transform: translate(var(--dauber-x, 0), var(--dauber-y, 0)) scale(1);
+}
+
+.square .text {
+	position: relative;
+	display: block;
+	width: 100%;
+	overflow: hidden;
+	font-weight: 600;
+	line-height: 1.15;
+	text-align: center;
+	overflow-wrap: normal;
+}
+
+.square.squeeze .text {
+	overflow-wrap: anywhere;
+	hyphens: auto;
+	-webkit-hyphens: auto;
+}
+
+.square.free {
+	background: #fdeeb8;
+	color: var(--sausage-dark);
+	font-family: Georgia, "Times New Roman", serif;
+	font-style: italic;
+	cursor: default;
+}
+
+.square.in-line {
+	z-index: 1;
+	box-shadow: 0 0 0 2px var(--gold), 0 0 10px 3px rgba(244, 201, 93, 0.75);
+	animation: glow 1.4s ease-in-out infinite alternate;
+}
+
+.square:focus-visible {
+	outline: 3px solid var(--gold);
+	outline-offset: 1px;
+}
+
+@keyframes glow {
+	from {
+		box-shadow: 0 0 0 2px var(--gold), 0 0 6px 1px rgba(244, 201, 93, 0.55);
+	}
+
+	to {
+		box-shadow: 0 0 0 2px var(--gold), 0 0 14px 4px rgba(244, 201, 93, 0.9);
+	}
+}
+
+/* ---------- Celebration ---------- */
+
+.rain {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.toast {
+	position: fixed;
+	top: 22%;
+	left: 50%;
+	z-index: 11;
+	margin: 0;
+	padding: 12px 24px;
+	border-radius: 999px;
+	background: rgba(11, 51, 32, 0.92);
+	box-shadow: 0 0 0 3px var(--gold), 0 10px 30px rgba(0, 0, 0, 0.5);
+	color: var(--gold);
+	font-family: Georgia, "Times New Roman", serif;
+	font-size: clamp(1.3rem, 6vw, 1.8rem);
+	font-weight: 700;
+	white-space: nowrap;
+	opacity: 0;
+	transform: translate(-50%, -20px) scale(0.8);
+	transition: opacity 0.25s, transform 0.25s;
+	pointer-events: none;
+}
+
+.toast.show {
+	opacity: 1;
+	transform: translate(-50%, 0) scale(1);
+}
+
+/* ---------- Entry page and messages ---------- */
+
+.entry .app {
+	max-width: 420px;
+	padding-top: 10vh;
+}
+
+.entry .title {
+	margin-bottom: 8px;
+	font-size: clamp(1.4rem, 7vw, 2rem);
+	text-align: center;
+}
+
+.entry-form {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 20px;
+	border-radius: 10px;
+	background: var(--paper);
+	color: var(--ink);
+	text-align: center;
+}
+
+.entry-form label {
+	font-weight: 600;
+}
+
+.entry-form input {
+	padding: 8px;
+	border: 2px solid var(--paper-edge);
+	border-radius: 8px;
+	background: #fff;
+	color: var(--ink);
+	font: inherit;
+	font-size: 1.4rem;
+	text-align: center;
+	text-transform: uppercase;
+}
+
+.entry-form button {
+	padding: 10px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--sausage);
+	color: #fff;
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.error {
+	min-height: 1.2em;
+	margin: 0;
+	color: #b3261e;
+}
+
+.message {
+	padding-top: 20vh;
+	text-align: center;
+}
+
+.message a {
+	color: var(--gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.square.in-line {
+		animation: none;
+	}
+}
