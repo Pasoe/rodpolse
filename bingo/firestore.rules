@@ -17,26 +17,28 @@ service cloud.firestore {
       allow read: if true;
       // isReset() goes first so a Reset skips the game lookup, keeping a whole-game Reset within the access call limit.
       allow create, update: if player.matches('[a-z0-9-]+')
-        && request.resource.data.keys().hasOnly(['score', 'ticksToGo', 'reachedAt', 'resets'])
+        && request.resource.data.keys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'resets'])
         && request.resource.data.score is int
         && request.resource.data.score >= 0
-        && request.resource.data.score <= 4
+        && request.resource.data.score <= 5
         && (!('ticksToGo' in request.resource.data)
           || request.resource.data.ticksToGo == null
           || (request.resource.data.ticksToGo is int
             && request.resource.data.ticksToGo >= 0
             && request.resource.data.ticksToGo <= 24))
+        && (!('instantBingo' in request.resource.data) || request.resource.data.instantBingo is bool)
         && (!('reachedAt' in request.resource.data)
-          || request.resource.data.reachedAt.keys().hasOnly(['1', '2', '3', '4']))
+          || request.resource.data.reachedAt.keys().hasOnly(['1', '2', '3', '4', '5']))
         && (!('resets' in request.resource.data)
           || (request.resource.data.resets is int && request.resource.data.resets >= 0))
         && (isReset() || !isEnded(game));
     }
 
-    // A Reset by the Boss: Score back to 0 without reachedAt, and resets counted up by one.
+    // A Reset by the Boss: Score back to 0 without reachedAt or the Instant Bingo, and resets counted up by one.
     function isReset() {
       return request.resource.data.score == 0
         && !('reachedAt' in request.resource.data)
+        && !('instantBingo' in request.resource.data)
         && request.resource.data.get('resets', 0) == (resource == null ? 0 : resource.data.get('resets', 0)) + 1;
     }
 

@@ -10,10 +10,28 @@
 		{ label: "3 Lines", isReached: (lineCount) => lineCount >= 3 },
 		{ label: "Full Card", isReached: (lineCount, isFullCard) => isFullCard }
 	];
+	// The Instant Bingo is worth one more Point on top of the Milestones.
+	const INSTANT_BINGO_LABEL = "Instant Bingo";
+	const MAX_SCORE = MILESTONES.length + 1;
 	const LINES = buildLines();
-	const RAIN_SAUSAGES = { milestone: 90, fullCard: 260 };
+	const RAIN_SAUSAGES = { milestone: 90, fullCard: 260, instantBingo: 260 };
+	// How far each finger candle on the Leaderboard leans either way, in degrees.
+	const LEADERBOARD_CANDLE_LEAN = 10;
+	// The Boss page's test data: the share of Players given the Instant Bingo, and how far back their Points were reached.
+	const TEST_DATA = { instantBingoShare: 0.3, minutesBack: 30 };
+	// The Instant Bingo's shake: how long it lasts and how many jolts it has, the furthest a jolt moves and turns a part
+	// (in px and degrees), and the most a part waits before it starts shaking. Each part of the page shakes on its own,
+	// as hard as its strength; the toast is left out so it can be read. Times are in seconds.
+	const SHAKE = {
+		seconds: 1.1,
+		jolts: 10,
+		maxShift: 22,
+		maxTurn: 4,
+		maxDelay: 0.15,
+		parts: [[".title", 0.6], [".player", 0.9], [".pip", 0.7], [".frame", 1], [".square", 0.35], [".instant-bingo", 1], [".leaderboard", 0.8]]
+	};
 	// The Leaderboard shows Ticks to Go only this close to the next Point; a Full Card is further off than a Line.
-	const MAX_SHOWN_TICKS_TO_GO = { line: 2, fullCard: 4 };
+	const MAX_SHOWN_TICKS_TO_GO = { line: 2, fullCard: 5 };
 	// A share of the flying sausages are hands instead, picked at random from the pictures in hands/. build.ps1 lists
 	// them in hands.json, since a static site can't list a folder.
 	const FLYING_HAND_SHARE = 0.25;
@@ -185,16 +203,21 @@
 		if (itemPool.length < SQUARE_COUNT - 1) {
 			throw new Error(`The Item Pool needs at least ${SQUARE_COUNT - 1} different Items.`);
 		}
+		const instantBingoPool = [...new Set(game.instantBingoItems ?? [])];
+		if (!instantBingoPool.length) {
+			throw new Error("The Instant Bingo Pool needs at least one Item.");
+		}
 
 		const seedText = `${game.salt}|${player}`;
 		const squares = dealCard(itemPool, seedText);
-		const ticks = createTickStore(`bingo:${seedText}`, squares);
-		const view = buildCardView(player, game.title, squares, game.freeSquare, mulberry32(xmur3(seedText)()));
+		const instantBingoItem = dealInstantBingo(instantBingoPool, roster, player, game.salt);
+		const ticks = createTickStore(`bingo:${seedText}`, squares, instantBingoItem);
+		const view = buildCardView(player, game.title, squares, game.freeSquare, instantBingoItem, mulberry32(xmur3(seedText)()));
 		const sky = createSausageSky();
 		const announce = createToast(view.toast);
 
 		document.title = `${player.toUpperCase()} – ${game.title}`;
-		renderState(view, ticks.ticked, evaluate(ticks.ticked));
+		renderState(view, ticks.ticked, evaluate(ticks));
 		const publishScore = showLeaderboard(view.leaderboard, game.salt, roster, {
 			player,
 			onStanding: (standing) => {
@@ -204,9 +227,9 @@
 				if (resets === ticks.resets) {
 					return null;
 				}
-				const hadTicks = ticks.ticked.size > 1;
+				const hadTicks = ticks.ticked.size > 1 || ticks.isInstantBingo;
 				ticks.reset(resets);
-				const result = evaluate(ticks.ticked);
+				const result = evaluate(ticks);
 				renderState(view, ticks.ticked, result);
 				if (hadTicks) {
 					announce("Card reset by the Boss");
@@ -214,41 +237,58 @@
 				return result;
 			}
 		});
-		publishScore(evaluate(ticks.ticked));
+		publishScore(evaluate(ticks));
 
+		const shake = createShake();
+		const tick = (toggle) => {
+			const before = evaluate(ticks);
+			toggle();
+			const after = evaluate(ticks);
+			renderState(view, ticks.ticked, after);
+			celebrate(before, after, sky.rain, announce, shake);
+			publishScore(after);
+		};
 		view.card.addEventListener("click", (event) => {
 			const square = event.target.closest("button.square");
-			if (!square) {
-				return;
+			if (square) {
+				tick(() => ticks.toggle(view.squares.indexOf(square)));
 			}
-			const before = evaluate(ticks.ticked);
-			ticks.toggle(view.squares.indexOf(square));
-			const after = evaluate(ticks.ticked);
-			renderState(view, ticks.ticked, after);
-			celebrate(before, after, sky.rain, announce);
-			publishScore(after);
 		});
+		view.instantBingo.addEventListener("click", () => tick(ticks.toggleInstantBingo));
 
 		mountGarland(view.frame, sky);
 		observeSize(view.card, () => view.squares.forEach(fitText));
 	}
 
 	function dealCard(itemPool, seedText) {
-		const random = mulberry32(xmur3(seedText)());
-		const pool = itemPool.slice();
-		for (let i = pool.length - 1; i > 0; i--) {
-			const j = Math.floor(random() * (i + 1));
-			[pool[i], pool[j]] = [pool[j], pool[i]];
-		}
-		const squares = pool.slice(0, SQUARE_COUNT - 1);
+		const squares = shuffle(itemPool, mulberry32(xmur3(seedText)())).slice(0, SQUARE_COUNT - 1);
 		squares.splice(FREE_INDEX, 0, null);
 		return squares;
 	}
 
+	// Deals the Instant Bingo Pool round the Roster like a deck of cards, shuffled once for the whole game, so every Item
+	// is used before any is used twice. Players are dealt in Roster order: adding Players at the end changes nothing, but
+	// removing or reordering Players changes the Items of the Players after them.
+	function dealInstantBingo(instantBingoPool, roster, player, salt) {
+		const deck = shuffle(instantBingoPool, mulberry32(xmur3(`${salt}|instant-bingo`)()));
+		return deck[roster.map(normalizeInitials).indexOf(player) % deck.length];
+	}
+
+	function shuffle(items, random) {
+		const shuffled = items.slice();
+		for (let i = shuffled.length - 1; i > 0; i--) {
+			const j = Math.floor(random() * (i + 1));
+			[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+		}
+		return shuffled;
+	}
+
 	// Ticks are saved as Item texts, so editing the Item Pool drops Ticks on Items that are no longer on the Card.
+	// The Instant Bingo's Tick is saved as its Item text too, so editing the Instant Bingo Pool can drop it the same way.
 	// Next to them the device saves how many Resets it has seen, so it notices a new Reset by the Boss.
-	function createTickStore(storageKey, squares) {
+	function createTickStore(storageKey, squares, instantBingoItem) {
 		const resetsKey = `${storageKey}:resets`;
+		const instantBingoKey = `${storageKey}:instant-bingo`;
 		const ticked = new Set([FREE_INDEX]);
 		let savedItems = [];
 		try {
@@ -266,6 +306,7 @@
 			const tickedItems = squares.filter((item, index) => item !== null && ticked.has(index));
 			try {
 				localStorage.setItem(storageKey, JSON.stringify(tickedItems));
+				localStorage.setItem(instantBingoKey, store.isInstantBingo ? instantBingoItem : "");
 				localStorage.setItem(resetsKey, String(store.resets));
 			} catch {
 				// Private browsing can block storage; the Card still works until the page is closed.
@@ -274,6 +315,7 @@
 
 		const store = {
 			ticked,
+			isInstantBingo: readStorage(instantBingoKey) === instantBingoItem,
 			resets: Number(readStorage(resetsKey)) || 0,
 			toggle(index) {
 				if (index === FREE_INDEX) {
@@ -286,9 +328,14 @@
 				}
 				save();
 			},
+			toggleInstantBingo() {
+				store.isInstantBingo = !store.isInstantBingo;
+				save();
+			},
 			reset(resets) {
 				ticked.clear();
 				ticked.add(FREE_INDEX);
+				store.isInstantBingo = false;
 				store.resets = resets;
 				save();
 			}
@@ -296,40 +343,85 @@
 		return store;
 	}
 
-	function evaluate(ticked) {
+	// points holds whether each Point is held: one per Milestone, then the Instant Bingo.
+	function evaluate({ ticked, isInstantBingo }) {
 		const lines = LINES.filter((line) => line.every((index) => ticked.has(index)));
 		const isFullCard = ticked.size === SQUARE_COUNT;
 		const milestones = MILESTONES.map((milestone) => milestone.isReached(lines.length, isFullCard));
-		const score = milestones.filter(Boolean).length;
-		return { lines, isFullCard, milestones, score, ticksToGo: ticksToNextPoint(ticked, lines, score) };
+		const points = [...milestones, isInstantBingo];
+		const ticksToGo = ticksToNextMilestone(ticked, lines, milestones.filter(Boolean).length);
+		return { lines, isFullCard, isInstantBingo, points, score: points.filter(Boolean).length, ticksToGo };
 	}
 
-	// The fewest Ticks that earn the next Point, or null on a Full Card. Every Milestone before the Full Card is one more
-	// Line, so it takes the Line with the fewest unticked Squares; the Full Card takes every unticked Square.
-	function ticksToNextPoint(ticked, lines, score) {
-		if (score === MILESTONES.length) {
+	// The fewest Ticks that reach the Card's next Milestone, or null on a Full Card. Every Milestone before the Full Card
+	// is one more Line, so it takes the Line with the fewest unticked Squares; the Full Card takes every unticked Square.
+	// The Instant Bingo is left out, as it is always one Tick away.
+	function ticksToNextMilestone(ticked, lines, milestoneCount) {
+		if (milestoneCount === MILESTONES.length) {
 			return null;
 		}
-		if (score === MILESTONES.length - 1) {
+		if (milestoneCount === MILESTONES.length - 1) {
 			return SQUARE_COUNT - ticked.size;
 		}
 		return Math.min(...LINES.filter((line) => !lines.includes(line)).map((line) => line.filter((index) => !ticked.has(index)).length));
 	}
 
-	function celebrate(before, after, rain, announce) {
-		if (after.score <= before.score) {
+	// Celebrates the highest Point the Tick just earned, if any. The Instant Bingo also shakes the page.
+	function celebrate(before, after, rain, announce, shake) {
+		const earned = after.points.findLastIndex((isHeld, index) => isHeld && !before.points[index]);
+		if (earned < 0) {
+			return;
+		}
+		if (earned === MILESTONES.length) {
+			rain(RAIN_SAUSAGES.instantBingo);
+			shake();
+			announce(`${INSTANT_BINGO_LABEL}!`);
 			return;
 		}
 		rain(after.isFullCard ? RAIN_SAUSAGES.fullCard : RAIN_SAUSAGES.milestone);
-		announce(`${MILESTONES[after.milestones.lastIndexOf(true)].label}!`);
+		announce(`${MILESTONES[earned].label}!`);
 	}
 
-	function buildCardView(player, title, squares, freeSquareText, random) {
+	// Shakes each part of the page its own way when the Instant Bingo is Ticked, so the parts jostle rather than move
+	// as one. Reduced motion skips the shake.
+	function createShake() {
+		const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+		return () => {
+			if (reducedMotion.matches) {
+				return;
+			}
+			for (const [selector, strength] of SHAKE.parts) {
+				for (const part of app.querySelectorAll(selector)) {
+					part.animate(shakeKeyframes(strength), {
+						duration: SHAKE.seconds * 1000 * (0.75 + Math.random() * 0.5),
+						delay: Math.random() * SHAKE.maxDelay * 1000
+					});
+				}
+			}
+		};
+	}
+
+	// A jolt in a random direction, then ever smaller jolts roughly back the other way until the part settles.
+	function shakeKeyframes(strength) {
+		const keyframes = [{ transform: "none" }];
+		let direction = Math.random() * Math.PI * 2;
+		for (let jolt = 1; jolt <= SHAKE.jolts; jolt++) {
+			const fade = strength * (1 - jolt / (SHAKE.jolts + 1)) ** 1.5;
+			const shift = SHAKE.maxShift * fade * (0.6 + Math.random() * 0.4);
+			const turn = SHAKE.maxTurn * fade * (Math.random() * 2 - 1);
+			direction += Math.PI + (Math.random() - 0.5) * 1.6;
+			keyframes.push({ transform: `translate(${round(Math.cos(direction) * shift)}px, ${round(Math.sin(direction) * shift)}px) rotate(${round(turn)}deg)` });
+		}
+		keyframes.push({ transform: "none" });
+		return keyframes;
+	}
+
+	function buildCardView(player, title, squares, freeSquareText, instantBingoItem, random) {
 		const header = element("header", "header");
-		const score = element("p", "score");
 		const pips = element("ol", "pips");
 		MILESTONES.forEach((milestone) => pips.append(element("li", "pip", milestone.label)));
-		header.append(element("p", "title", title), element("h1", "player", player.toUpperCase()), score, pips);
+		pips.append(element("li", "pip instant-bingo-pip", INSTANT_BINGO_LABEL));
+		header.append(element("p", "title", title), element("h1", "player", player.toUpperCase()), pips);
 
 		const card = element("div", "card");
 		card.setAttribute("role", "group");
@@ -352,6 +444,13 @@
 
 		const frame = element("div", "frame");
 		frame.append(card);
+		const instantBingo = element("button", "instant-bingo");
+		instantBingo.type = "button";
+		instantBingo.append(
+			image("golden-thumb.png", "instant-bingo-thumb"),
+			element("span", "instant-bingo-label", `${INSTANT_BINGO_LABEL}!`),
+			element("span", "instant-bingo-item", instantBingoItem)
+		);
 		const leaderboard = element("details", "leaderboard");
 		const summary = element("summary", "leaderboard-title", "Leaderboard");
 		const ownRank = element("span", "own-rank");
@@ -359,9 +458,9 @@
 		leaderboard.append(summary);
 		const toast = element("p", "toast");
 		toast.setAttribute("role", "status");
-		app.replaceChildren(header, frame, leaderboard, toast);
+		app.replaceChildren(header, frame, instantBingo, leaderboard, toast);
 
-		return { card, frame, leaderboard, ownRank, toast, score, pips: [...pips.children], squares: squareElements };
+		return { card, frame, instantBingo, leaderboard, ownRank, toast, pips: [...pips.children], squares: squareElements };
 	}
 
 	function renderState(view, ticked, result) {
@@ -373,8 +472,9 @@
 				square.setAttribute("aria-pressed", String(ticked.has(index)));
 			}
 		});
-		view.score.replaceChildren("Score ", element("strong", "", String(result.score)), `/${MILESTONES.length}`);
-		view.pips.forEach((pip, index) => pip.classList.toggle("reached", result.milestones[index]));
+		view.instantBingo.classList.toggle("ticked", result.isInstantBingo);
+		view.instantBingo.setAttribute("aria-pressed", String(result.isInstantBingo));
+		view.pips.forEach((pip, index) => pip.classList.toggle("reached", result.points[index]));
 	}
 
 	// Shrinks an Item's text until it fits its Square. An Item that doesn't fit at the normal minimum size gets
@@ -418,8 +518,8 @@
 
 	// Ranks every Player live through Firestore. The game document games/<salt> holds { ended }, true while the Boss has
 	// ended the game. Each Player has a document games/<salt>/players/<initials> holding
-	// { score, ticksToGo, reachedAt: { "1": time, ... }, resets }, with the server time each Score was reached and how
-	// many times the Boss has Reset the Player. Ticks stay on the device.
+	// { score, ticksToGo, instantBingo, reachedAt: { "1": time, ... }, resets }, with whether the Instant Bingo is Ticked,
+	// the server time each Score was reached and how many times the Boss has Reset the Player. Ticks stay on the device.
 	// While the game has ended the Leaderboard is final: Cards can still be Ticked, but nothing is published.
 	// On a Card page, own holds the Player, a callback for their standing, and onResets, which gets their resets count
 	// and returns the Card's new evaluate() result if it had to clear the Card.
@@ -453,11 +553,13 @@
 					return;
 				}
 				const standings = rankPlayers(roster, docs);
-				renderStandings(list, standings, player);
+				const shown = standings.filter((standing) => standing.score > 0 || progressText(standing));
+				renderStandings(list, shown, player);
 				title.textContent = isEnded ? "Final Leaderboard" : "Leaderboard";
 				endedNote.hidden = !isEnded;
-				status.hidden = true;
-				list.hidden = false;
+				status.textContent = "NO BINGO FOR ANYONE!";
+				status.hidden = shown.length > 0;
+				list.hidden = shown.length === 0;
 				if (own) {
 					const data = docs.get(player);
 					own.onStanding(standings.find((standing) => standing.initials === player));
@@ -503,11 +605,11 @@
 
 	// Writes only what changed since the last write, so a Score's reachedAt time stays the moment it was first reached.
 	function createScorePublisher(firestore, playerDoc, data, onError) {
-		let published = { score: data?.score ?? 0, ticksToGo: data?.ticksToGo };
+		let published = { score: data?.score ?? 0, ticksToGo: data?.ticksToGo, instantBingo: data?.instantBingo ?? false };
 		const reached = new Set(Object.keys(data?.reachedAt ?? {}).map(Number));
-		return ({ score, ticksToGo }) => {
+		return ({ score, ticksToGo, isInstantBingo }) => {
 			const reachedAt = {};
-			for (let points = 1; points <= MILESTONES.length; points++) {
+			for (let points = 1; points <= MAX_SCORE; points++) {
 				if (points <= score && !reached.has(points)) {
 					reached.add(points);
 					reachedAt[points] = firestore.serverTimestamp();
@@ -515,12 +617,13 @@
 					reachedAt[points] = firestore.deleteField();
 				}
 			}
-			const changes = Object.keys(reachedAt).length ? { score, ticksToGo, reachedAt } : { score, ticksToGo };
-			if (score === published.score && ticksToGo === published.ticksToGo && !changes.reachedAt) {
+			const latest = { score, ticksToGo, instantBingo: isInstantBingo };
+			const hasReachedAt = Object.keys(reachedAt).length > 0;
+			if (Object.keys(latest).every((key) => latest[key] === published[key]) && !hasReachedAt) {
 				return;
 			}
-			published = { score, ticksToGo };
-			firestore.setDoc(playerDoc, changes, { merge: true }).catch(onError);
+			published = latest;
+			firestore.setDoc(playerDoc, hasReachedAt ? { ...latest, reachedAt } : latest, { merge: true }).catch(onError);
 		};
 	}
 
@@ -530,7 +633,15 @@
 			const data = docs.get(initials);
 			const score = data?.score ?? 0;
 			const reachedAt = data?.reachedAt?.[score];
-			return { initials, score, ticksToGo: data?.ticksToGo ?? null, time: reachedAt ? reachedAt.toMillis() : Infinity };
+			const isInstantBingo = data?.instantBingo === true;
+			return {
+				initials,
+				score,
+				isInstantBingo,
+				milestoneCount: score - (isInstantBingo ? 1 : 0),
+				ticksToGo: data?.ticksToGo ?? null,
+				time: reachedAt ? reachedAt.toMillis() : Infinity
+			};
 		});
 		standings.sort((a, b) => b.score - a.score || a.time - b.time || a.initials.localeCompare(b.initials));
 		standings.forEach((standing, index) => {
@@ -540,20 +651,25 @@
 		return standings;
 	}
 
+	// Empty when the Player's Card is too far off its next Milestone to show.
+	function progressText(standing) {
+		const next = MILESTONES[standing.milestoneCount];
+		if (!next) {
+			return `${MILESTONES[MILESTONES.length - 1].label}!`;
+		}
+		const maxShownTicksToGo = next === MILESTONES[MILESTONES.length - 1] ? MAX_SHOWN_TICKS_TO_GO.fullCard : MAX_SHOWN_TICKS_TO_GO.line;
+		return standing.ticksToGo === null || standing.ticksToGo > maxShownTicksToGo ? "" : `${standing.ticksToGo} away from ${next.label}`;
+	}
+
 	// addAction, if given, makes an extra node at the end of each Player's row.
 	function renderStandings(list, standings, player, addAction) {
 		list.replaceChildren(...standings.map((standing) => {
 			const row = element("li", standing.initials === player ? "standing own" : "standing");
-			const next = MILESTONES[standing.score];
-			const maxShownTicksToGo = next === MILESTONES[MILESTONES.length - 1] ? MAX_SHOWN_TICKS_TO_GO.fullCard : MAX_SHOWN_TICKS_TO_GO.line;
-			const progress = !next
-				? `${MILESTONES[MILESTONES.length - 1].label}!`
-				: standing.ticksToGo === null || standing.ticksToGo > maxShownTicksToGo ? "" : `${standing.ticksToGo} away from ${next.label}`;
 			row.append(
 				element("span", "rank", String(standing.rank)),
 				element("span", "initials", standing.initials.toUpperCase()),
-				element("span", "progress", progress),
-				element("strong", "points", String(standing.score))
+				element("span", "progress", progressText(standing)),
+				renderPoints(standing)
 			);
 			if (addAction) {
 				row.append(addAction(standing));
@@ -562,11 +678,31 @@
 		}));
 	}
 
+	// The Score as one finger candle per Milestone and the golden thumb for the Instant Bingo. Each candle leans its own
+	// way, drawn from the initials, so a row looks the same every time the Leaderboard updates.
+	function renderPoints(standing) {
+		const points = element("span", "points");
+		points.setAttribute("role", "img");
+		points.setAttribute("aria-label", `${standing.score} ${standing.score === 1 ? "Point" : "Points"}`);
+		const random = mulberry32(xmur3(standing.initials)());
+		for (let i = 0; i < standing.milestoneCount; i++) {
+			const candle = image("fingercandle.png", "point-candle");
+			candle.style.setProperty("--candle-turn", `${Math.round((random() * 2 - 1) * LEADERBOARD_CANDLE_LEAN)}deg`);
+			points.append(candle);
+		}
+		if (standing.isInstantBingo) {
+			points.append(image("golden-thumb.png", "point-thumb"));
+		}
+		return points;
+	}
+
 	// ---------- Boss page ----------
 
 	// Ends, resumes and Resets the game, and lists every Player live with a button to Reset them. A Reset sets the Score
 	// to 0 and counts up the Player's resets, which tells their Card to clear its Ticks (see showLeaderboard).
 	// Resetting the game Resets every Player and resumes the game.
+	// Test data gives every Player a random Score to try out the Leaderboard. It leaves the Cards alone, so a Card
+	// publishes over it on its next Tick, and resetting the game clears it.
 	async function initBoss() {
 		const [game, roster] = await Promise.all([loadJson("game.json"), loadJson("roster.json")]);
 		document.title = `Boss – ${game.title}`;
@@ -585,12 +721,17 @@
 		const list = element("ol", "standings");
 		list.hidden = true;
 		board.append(element("h2", "leaderboard-title", "Players"), status, list);
-		app.replaceChildren(header, controls, note, board);
-		const setControlsEnabled = (isEnabled) => [endOrResume, resetGame].forEach((button) => {
+		// Test data sits below the Players, away from the real controls, with its own note so it is seen down there.
+		const addTestData = element("button", "boss-action test-data", "Add test data");
+		const testNote = element("p", "boss-note");
+		testNote.setAttribute("role", "status");
+		app.replaceChildren(header, controls, note, board, addTestData, testNote);
+		const setControlsEnabled = (isEnabled) => [endOrResume, resetGame, addTestData].forEach((button) => {
 			button.disabled = !isEnabled;
 		});
 		endOrResume.type = "button";
 		resetGame.type = "button";
+		addTestData.type = "button";
 		setControlsEnabled(false);
 
 		const { firestore, db } = await connectFirestore();
@@ -599,26 +740,49 @@
 		let isEnded = false;
 
 		async function commit(question, action, doneText, addWrites) {
-			if (!confirm(question)) {
-				return;
+			if (confirm(question)) {
+				await write(note, action, doneText, addWrites);
 			}
+		}
+
+		async function write(statusNote, action, doneText, addWrites) {
 			const batch = firestore.writeBatch(db);
 			addWrites(batch);
-			note.textContent = "Working…";
+			statusNote.textContent = "Working…";
 			try {
 				await batch.commit();
-				note.textContent = doneText;
+				statusNote.textContent = doneText;
 			} catch (error) {
-				note.textContent = `Could not ${action}: ${error.message}`;
+				statusNote.textContent = `Could not ${action}: ${error.message}`;
 			}
 		}
 
 		const resetPlayer = (batch, player) => batch.set(firestore.doc(players, player), {
 			score: 0,
 			ticksToGo: firestore.deleteField(),
+			instantBingo: firestore.deleteField(),
 			reachedAt: firestore.deleteField(),
 			resets: firestore.increment(1)
 		}, { merge: true });
+
+		// Fewer Players get far, like at a real party. mergeFields replaces reachedAt whole and keeps resets.
+		const addTestPlayer = (batch, player) => {
+			const milestoneCount = Math.floor(Math.random() ** 1.5 * (MILESTONES.length + 1));
+			const isInstantBingo = Math.random() < TEST_DATA.instantBingoShare;
+			const score = milestoneCount + (isInstantBingo ? 1 : 0);
+			const reachedAt = {};
+			let time = Date.now() - Math.random() * TEST_DATA.minutesBack * 60000;
+			for (let points = 1; points <= score; points++) {
+				reachedAt[points] = firestore.Timestamp.fromMillis(time);
+				time += Math.random() * (Date.now() - time);
+			}
+			batch.set(firestore.doc(players, player), {
+				score,
+				ticksToGo: milestoneCount === MILESTONES.length ? null : 1 + Math.floor(Math.random() * 5),
+				instantBingo: isInstantBingo,
+				reachedAt
+			}, { mergeFields: ["score", "ticksToGo", "instantBingo", "reachedAt"] });
+		};
 
 		const resetButton = (standing) => {
 			const name = standing.initials.toUpperCase();
@@ -650,6 +814,24 @@
 				roster.map(normalizeInitials).forEach((player) => resetPlayer(batch, player));
 			}
 		));
+
+		// Typing TEST, rather than clicking OK, keeps test data from replacing real Scores by accident.
+		addTestData.addEventListener("click", () => {
+			if (isEnded) {
+				testNote.textContent = "Resume the game first: an ended game takes no new Scores.";
+				return;
+			}
+			const answer = prompt("Add test data? Every Player gets a random Score in place of their real one. Cards keep their Ticks; reset the game to clear it.\n\nType TEST to go ahead.");
+			if (answer === null) {
+				return;
+			}
+			if (answer.trim().toUpperCase() !== "TEST") {
+				testNote.textContent = "No test data added: type TEST to add it.";
+				return;
+			}
+			write(testNote, "add test data", "Added test data.",
+				(batch) => roster.map(normalizeInitials).forEach((player) => addTestPlayer(batch, player)));
+		});
 
 		firestore.onSnapshot(gameDoc, (snapshot) => {
 			isEnded = snapshot.data()?.ended === true;
@@ -1300,6 +1482,14 @@
 		if (text !== undefined) {
 			node.textContent = text;
 		}
+		return node;
+	}
+
+	// A decorative picture; whatever it shows must also be said in text nearby.
+	function image(file, className) {
+		const node = element("img", className);
+		node.src = new URL(file, baseUrl).href;
+		node.alt = "";
 		return node;
 	}
 

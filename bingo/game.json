@@ -2,7 +2,7 @@
 	"bossPasswordHash": "1dbfb4211e081afea86b2ea1aa36b3e045b13b5411b6c4845e2c35015355d091",
 	"passwordHash": "c35f1b201d68b93f3612ed46ce626b51889b4ef56d16d3deee14444e6669d8c4",
 	"title": "Handover Special Bingo Extravaganza",
-	"salt": "christmas-2026",
+	"salt": "christmas-2026-test-1",
 	"freeSquare": "Merry Christmas",
 	"items": [
 		"AI Mentioned",
@@ -38,5 +38,15 @@
 		"Reduction",
 		"Weirdly political",
 		"Quarterly mentioned"
+	],
+	"instantBingoItems": [
+		"Mette Frederiksen mentioned",
+		"They drink snaps",
+		"More masculine energy",
+		"Tarrifs mentioned",
+		"Eat the rich",
+		"Work from home",
+		"Hairdresser mentioned",
+		"God is good"
 	]
 }

@@ -59,21 +59,12 @@ body {
 	line-height: 1.2;
 }
 
-.score {
-	margin: 0;
-	font-size: 1.05rem;
-}
-
-.score strong {
-	color: var(--gold);
-	font-size: 1.4rem;
-}
-
+/* The top margin leaves room for the finger candles standing up out of the circles. */
 .pips {
 	display: flex;
 	justify-content: center;
 	gap: 14px;
-	margin: 10px 0 4px;
+	margin: 34px 0 4px;
 	padding: 0;
 	font-size: 0.72rem;
 	list-style: none;
@@ -124,6 +115,15 @@ body {
 
 .pip.reached::after {
 	transform: translate(-50%, -50%) rotate(var(--candle-turn, 0deg)) scale(1);
+}
+
+/* The Instant Bingo gets the golden thumb instead, perched on top of its circle. */
+.pip.instant-bingo-pip::after {
+	top: 1px;
+	width: 38px;
+	height: 30px;
+	background-image: url("golden-thumb.png");
+	transform-origin: 50% 50%;
 }
 
 /* ---------- Card ---------- */
@@ -255,6 +255,79 @@ body {
 	}
 }
 
+/* ---------- Instant Bingo ---------- */
+
+/* A small thumb with the label beside it, and the Item below both. */
+.instant-bingo {
+	display: grid;
+	grid-template-columns: auto auto;
+	justify-content: center;
+	align-items: center;
+	gap: 4px 10px;
+	width: min(90%, 320px);
+	margin: 0 auto 24px;
+	padding: 8px 12px 10px;
+	border: 0;
+	border-radius: 14px;
+	background: rgba(0, 0, 0, 0.22);
+	box-shadow: inset 0 0 0 1px rgba(244, 201, 93, 0.35);
+	color: var(--gold);
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.instant-bingo-thumb {
+	width: 64px;
+	height: auto;
+	filter: grayscale(1) brightness(1.1) contrast(0.8);
+	opacity: 0.45;
+	transform: rotate(-8deg) scale(0.85);
+	transition: filter 0.3s, opacity 0.3s, transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.instant-bingo-label {
+	font-family: Georgia, "Times New Roman", serif;
+	font-size: 1.1rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	opacity: 0.6;
+	transition: opacity 0.3s;
+}
+
+/* The Item stays readable while unticked, so the Player knows what to look out for. */
+.instant-bingo-item {
+	grid-column: 1 / -1;
+	color: #fff;
+	font-size: 0.95rem;
+	font-weight: 600;
+	line-height: 1.2;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
+.instant-bingo.ticked {
+	animation: glow 1.4s ease-in-out infinite alternate;
+}
+
+.instant-bingo.ticked .instant-bingo-thumb {
+	filter: drop-shadow(0 0 10px rgba(244, 201, 93, 0.8));
+	opacity: 1;
+	transform: rotate(-8deg) scale(1);
+}
+
+.instant-bingo.ticked .instant-bingo-label {
+	opacity: 1;
+}
+
+.instant-bingo:focus-visible {
+	outline: 3px solid var(--gold);
+	outline-offset: 2px;
+}
+
 /* ---------- Celebration ---------- */
 
 .rain {
@@ -343,7 +416,7 @@ summary.leaderboard-title {
 
 .standing {
 	display: grid;
-	grid-template-columns: 2em 1fr auto 1.5em;
+	grid-template-columns: 2em 1fr auto 4.8rem;
 	align-items: baseline;
 	gap: 10px;
 	padding: 5px 10px;
@@ -372,10 +445,26 @@ summary.leaderboard-title {
 	opacity: 0.75;
 }
 
+/* The Score as finger candles and the golden thumb, see renderPoints in bingo.js. The candle picture has wide
+   see-through sides, so candles overlap a little and stand taller than the row. */
 .standing .points {
-	color: var(--gold);
-	font-size: 1.15rem;
-	text-align: right;
+	display: flex;
+	align-items: flex-end;
+	align-self: center;
+	justify-content: flex-end;
+	height: 1.9rem;
+}
+
+.point-candle {
+	height: 2.6rem;
+	margin: 0 -3px;
+	transform: rotate(var(--candle-turn, 0deg));
+	transform-origin: 50% 90%;
+}
+
+.point-thumb {
+	height: 1.45rem;
+	margin-left: 4px;
 }
 
 /* ---------- Entry page and messages ---------- */
@@ -461,7 +550,7 @@ summary.leaderboard-title {
 }
 
 .boss .standing {
-	grid-template-columns: 2em 1fr auto 1.5em auto;
+	grid-template-columns: 2em 1fr auto 4.8rem auto;
 	align-items: center;
 }
 
@@ -501,6 +590,16 @@ summary.leaderboard-title {
 .boss-action:disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+
+/* Test data is for trying things out before the party, so it sits below the Players and looks less important than the
+   real controls. */
+.boss-action.test-data {
+	display: block;
+	width: 100%;
+	margin-top: 24px;
+	background: transparent;
+	box-shadow: inset 0 0 0 2px var(--sausage);
 }
 
 .boss-note {

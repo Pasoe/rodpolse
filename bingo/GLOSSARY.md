@@ -49,10 +49,13 @@ _Avoid_: option, event
 **Item Pool**:
 The fixed list of Items that every Card's Items are drawn from.
 
+**Instant Bingo Pool**:
+The fixed list of Items, separate from the Item Pool, that each Player's Instant Bingo Item is drawn from.
+
 ### Play
 
 **Tick**:
-A Player's mark on a Square saying its Item has happened. A Tick can be removed.
+A Player's mark on a Square, or on the Instant Bingo, saying it has happened. A Tick can be removed.
 _Avoid_: check, mark, cross
 
 **Line**:
@@ -66,20 +69,25 @@ _Avoid_: full plate, full house, blackout
 **Milestone**:
 One of four thresholds a Card can reach: 1 Line, 2 Lines, 3 Lines, Full Card.
 
+**Instant Bingo**:
+A single Tickable box beside every Player's Card, outside the Card itself, holding one Item from the Instant Bingo Pool. It is not a Square and is not part of any Line.
+_Avoid_: field, bonus square
+
 **Point**:
-What a Player holds for each Milestone their Card currently meets. Removing a Tick can lose a Point.
+What a Player holds for each Milestone their Card currently meets, and for a Ticked Instant Bingo. Removing a Tick can lose a Point.
 
 **Score**:
-A Player's total Points, from 0 to 4.
+A Player's total Points, from 0 to 5.
 
 **Ticks to Go**:
-The fewest Ticks a Player still needs for their next Point. A Full Card has none.
+The fewest Ticks a Player still needs for their Card's next Milestone. A Full Card has none. The Instant Bingo doesn't count.
 _Avoid_: distance, remaining
 
 **Leaderboard**:
-Every Player ranked live by Score. Among equal Scores, the Player who reached that Score first ranks higher.
+Players ranked live by Score. Among equal Scores, the Player who reached that Score first ranks higher.
+Only Players with Points, or close enough to a Point to show their Ticks to Go, are listed.
 _Avoid_: ranking, scoreboard
 
 **Sausage Rain**:
-The falling-sausage celebration shown when a Card earns a Point.
+The falling-sausage celebration shown when a Player earns a Point.
 _Avoid_: confetti
