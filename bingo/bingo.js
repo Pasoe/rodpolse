@@ -17,8 +17,9 @@
 	const RAIN_SAUSAGES = { milestone: 90, fullCard: 260, instantBingo: 260 };
 	// How far each finger candle on the Leaderboard leans either way, in degrees.
 	const LEADERBOARD_CANDLE_LEAN = 10;
-	// The Boss page's test data: the share of Players given the Instant Bingo, and how far back their Points were reached.
-	const TEST_DATA = { instantBingoShare: 0.3, minutesBack: 30 };
+	// The Boss page's test data: the share of Players given the Instant Bingo, how far back their Points were reached, and
+	// the most stray Ticks they get beside their Lines.
+	const TEST_DATA = { instantBingoShare: 0.3, minutesBack: 30, maxStrayTicks: 4 };
 	// The Instant Bingo's shake: how long it lasts and how many jolts it has, the furthest a jolt moves and turns a part
 	// (in px and degrees), and the most a part waits before it starts shaking. Each part of the page shakes on its own,
 	// as hard as its strength; the toast is left out so it can be read. Times are in seconds.
@@ -90,7 +91,13 @@
 	const playerMeta = document.querySelector('meta[name="bingo-player"]');
 	const isBossPage = document.querySelector('meta[name="bingo-page"]')?.content === "boss";
 	unlock(isBossPage ? LOCKS.boss : LOCKS.player)
-		.then(() => (isBossPage ? initBoss() : playerMeta ? initCard(playerMeta.content) : initEntry()))
+		.then(() => {
+			if (isBossPage) {
+				return initBoss();
+			}
+			showRulesLink();
+			return playerMeta ? initCard(playerMeta.content) : initEntry();
+		})
 		.catch((error) => showMessage(error.message));
 
 	// ---------- Password ----------
@@ -154,6 +161,17 @@
 		} catch {
 			return null;
 		}
+	}
+
+	// ---------- Rules ----------
+
+	// A quiet link in the page's top right corner that opens the rules, which are a picture.
+	function showRulesLink() {
+		const link = element("a", "rules-link", "How to bingo");
+		link.href = new URL("rules.png", baseUrl).href;
+		link.target = "_blank";
+		link.rel = "noopener";
+		document.body.append(link);
 	}
 
 	// ---------- Entry page ----------
@@ -267,6 +285,11 @@
 		return squares;
 	}
 
+	// The Items on a Card's Ticked Squares, in Card order. The Free Square holds none.
+	function tickedItemsOf(squares, ticked) {
+		return squares.filter((item, index) => item !== null && ticked.has(index));
+	}
+
 	// Deals the Instant Bingo Pool round the Roster like a deck of cards, shuffled once for the whole game, so every Item
 	// is used before any is used twice. Players are dealt in Roster order: adding Players at the end changes nothing, but
 	// removing or reordering Players changes the Items of the Players after them.
@@ -318,7 +341,7 @@
 			isInstantBingo: readStorage(instantBingoKey) === instantBingoItem,
 			resets: Number(readStorage(resetsKey)) || 0,
 			get tickedItems() {
-				return squares.filter((item, index) => item !== null && ticked.has(index));
+				return tickedItemsOf(squares, ticked);
 			},
 			toggle(index) {
 				if (index === FREE_INDEX) {
@@ -743,10 +766,12 @@
 	// Ends, resumes and Resets the game, and lists every Player live with a button to Reset them. A Reset sets the Score
 	// to 0 and counts up the Player's resets, which tells their Card to clear its Ticks (see showLeaderboard).
 	// Resetting the game Resets every Player and resumes the game.
-	// Test data gives every Player a random Score to try out the Leaderboard. It leaves the Cards alone, so a Card
-	// publishes over it on its next Tick, and resetting the game clears it.
+	// Test data Ticks random Lines on every Player's Card to try out the Leaderboard and the Tick Counts. It only writes
+	// what the Card publishes, leaving the Ticks on the device alone, so a Card publishes over it on its next Tick, and
+	// resetting the game clears it.
 	async function initBoss() {
 		const [game, roster] = await Promise.all([loadJson("game.json"), loadJson("roster.json")]);
+		const itemPool = [...new Set(game.items)];
 		document.title = `Boss – ${game.title}`;
 
 		const header = element("header", "header");
@@ -808,11 +833,18 @@
 			resets: firestore.increment(1)
 		}, { merge: true });
 
-		// Fewer Players get far, like at a real party. mergeFields replaces reachedAt whole and keeps resets.
+		// Fewer Players get far, like at a real party: each Player aims for a number of Milestones and gets that many random
+		// Lines Ticked on their Card, or every Square for a Full Card, plus a few stray Ticks. The Score and Ticks to Go
+		// come from those Ticks, so a stray Tick can finish one more Line. mergeFields replaces reachedAt and ticked whole
+		// and keeps resets.
 		const addTestPlayer = (batch, player) => {
-			const milestoneCount = Math.floor(Math.random() ** 1.5 * (MILESTONES.length + 1));
+			const squares = dealCard(itemPool, `${game.salt}|${player}`);
+			const targetMilestones = Math.floor(Math.random() ** 1.5 * (MILESTONES.length + 1));
+			const lines = targetMilestones === MILESTONES.length ? [[...squares.keys()]] : shuffle(LINES, Math.random).slice(0, targetMilestones);
+			const strayTicks = shuffle([...squares.keys()], Math.random).slice(0, Math.floor(Math.random() * (TEST_DATA.maxStrayTicks + 1)));
+			const ticked = new Set([FREE_INDEX, ...lines.flat(), ...strayTicks]);
 			const isInstantBingo = Math.random() < TEST_DATA.instantBingoShare;
-			const score = milestoneCount + (isInstantBingo ? 1 : 0);
+			const { score, ticksToGo, tickedItems } = evaluate({ ticked, isInstantBingo, tickedItems: tickedItemsOf(squares, ticked) });
 			const reachedAt = {};
 			let time = Date.now() - Math.random() * TEST_DATA.minutesBack * 60000;
 			for (let points = 1; points <= score; points++) {
@@ -821,10 +853,11 @@
 			}
 			batch.set(firestore.doc(players, player), {
 				score,
-				ticksToGo: milestoneCount === MILESTONES.length ? null : 1 + Math.floor(Math.random() * 5),
+				ticksToGo,
 				instantBingo: isInstantBingo,
-				reachedAt
-			}, { mergeFields: ["score", "ticksToGo", "instantBingo", "reachedAt"] });
+				reachedAt,
+				ticked: tickedItems
+			}, { mergeFields: ["score", "ticksToGo", "instantBingo", "reachedAt", "ticked"] });
 		};
 
 		const resetButton = (standing) => {
@@ -864,7 +897,7 @@
 				testNote.textContent = "Resume the game first: an ended game takes no new Scores.";
 				return;
 			}
-			const answer = prompt("Add test data? Every Player gets a random Score in place of their real one. Cards keep their Ticks; reset the game to clear it.\n\nType TEST to go ahead.");
+			const answer = prompt("Add test data? Every Player gets random Ticks and the Score they make in place of their real ones. Cards keep their own Ticks; reset the game to clear it.\n\nType TEST to go ahead.");
 			if (answer === null) {
 				return;
 			}

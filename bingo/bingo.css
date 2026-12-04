@@ -53,6 +53,24 @@ body {
 	text-transform: uppercase;
 }
 
+/* Tucked above the title, so it never sits on top of it. */
+.rules-link {
+	position: absolute;
+	top: 0;
+	right: 6px;
+	padding: 2px 4px;
+	color: rgba(244, 201, 93, 0.55);
+	font-size: 0.7rem;
+	line-height: 1;
+	text-decoration: none;
+}
+
+.rules-link:hover,
+.rules-link:focus-visible {
+	color: var(--gold);
+	text-decoration: underline;
+}
+
 .player {
 	margin: 2px 0 4px;
 	font-size: 1.7rem;
