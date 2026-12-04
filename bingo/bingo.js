@@ -223,6 +223,7 @@
 			onStanding: (standing) => {
 				view.ownRank.textContent = `#${standing.rank}`;
 			},
+			onTickCounts: (counts) => renderTickCounts(view, squares, counts),
 			onResets: (resets) => {
 				if (resets === ticks.resets) {
 					return null;
@@ -303,9 +304,8 @@
 		});
 
 		function save() {
-			const tickedItems = squares.filter((item, index) => item !== null && ticked.has(index));
 			try {
-				localStorage.setItem(storageKey, JSON.stringify(tickedItems));
+				localStorage.setItem(storageKey, JSON.stringify(store.tickedItems));
 				localStorage.setItem(instantBingoKey, store.isInstantBingo ? instantBingoItem : "");
 				localStorage.setItem(resetsKey, String(store.resets));
 			} catch {
@@ -317,6 +317,9 @@
 			ticked,
 			isInstantBingo: readStorage(instantBingoKey) === instantBingoItem,
 			resets: Number(readStorage(resetsKey)) || 0,
+			get tickedItems() {
+				return squares.filter((item, index) => item !== null && ticked.has(index));
+			},
 			toggle(index) {
 				if (index === FREE_INDEX) {
 					return;
@@ -343,14 +346,15 @@
 		return store;
 	}
 
-	// points holds whether each Point is held: one per Milestone, then the Instant Bingo.
-	function evaluate({ ticked, isInstantBingo }) {
+	// points holds whether each Point is held: one per Milestone, then the Instant Bingo. tickedItems are published for
+	// the Tick Counts.
+	function evaluate({ ticked, isInstantBingo, tickedItems }) {
 		const lines = LINES.filter((line) => line.every((index) => ticked.has(index)));
 		const isFullCard = ticked.size === SQUARE_COUNT;
 		const milestones = MILESTONES.map((milestone) => milestone.isReached(lines.length, isFullCard));
 		const points = [...milestones, isInstantBingo];
 		const ticksToGo = ticksToNextMilestone(ticked, lines, milestones.filter(Boolean).length);
-		return { lines, isFullCard, isInstantBingo, points, score: points.filter(Boolean).length, ticksToGo };
+		return { lines, isFullCard, isInstantBingo, tickedItems, points, score: points.filter(Boolean).length, ticksToGo };
 	}
 
 	// The fewest Ticks that reach the Card's next Milestone, or null on a Full Card. Every Milestone before the Full Card
@@ -437,6 +441,12 @@
 			square.style.setProperty("--dauber-turn", `${Math.round(random() * 360)}deg`);
 			square.style.setProperty("--dauber-flip", random() < 0.5 ? "-1" : "1");
 			square.append(element("span", "text", isFree ? freeSquareText : item));
+			if (!isFree) {
+				const tickCount = element("span", "tick-count");
+				tickCount.setAttribute("aria-hidden", "true");
+				tickCount.hidden = true;
+				square.append(tickCount);
+			}
 			card.append(square);
 			return square;
 		});
@@ -475,6 +485,25 @@
 		view.instantBingo.classList.toggle("ticked", result.isInstantBingo);
 		view.instantBingo.setAttribute("aria-pressed", String(result.isInstantBingo));
 		view.pips.forEach((pip, index) => pip.classList.toggle("reached", result.points[index]));
+	}
+
+	// Shows each Square's Tick Count in its corner. The Square's title says it in words, for screen readers and hovering.
+	// A Square nobody has Ticked shows none.
+	function renderTickCounts(view, squares, counts) {
+		view.squares.forEach((square, index) => {
+			const badge = square.querySelector(".tick-count");
+			if (!badge) {
+				return;
+			}
+			const count = counts.get(squares[index]) ?? 0;
+			badge.textContent = String(count);
+			badge.hidden = count === 0;
+			if (count) {
+				square.title = `Ticked by ${count} ${count === 1 ? "Player" : "Players"}`;
+			} else {
+				square.removeAttribute("title");
+			}
+		});
 	}
 
 	// Shrinks an Item's text until it fits its Square. An Item that doesn't fit at the normal minimum size gets
@@ -518,11 +547,12 @@
 
 	// Ranks every Player live through Firestore. The game document games/<salt> holds { ended }, true while the Boss has
 	// ended the game. Each Player has a document games/<salt>/players/<initials> holding
-	// { score, ticksToGo, instantBingo, reachedAt: { "1": time, ... }, resets }, with whether the Instant Bingo is Ticked,
-	// the server time each Score was reached and how many times the Boss has Reset the Player. Ticks stay on the device.
+	// { score, ticksToGo, instantBingo, reachedAt: { "1": time, ... }, resets, ticked }, with whether the Instant Bingo is
+	// Ticked, the server time each Score was reached, how many times the Boss has Reset the Player and the Ticked Squares'
+	// Items, for the Tick Counts. Each device keeps its own Ticks; the published Items are only counted.
 	// While the game has ended the Leaderboard is final: Cards can still be Ticked, but nothing is published.
-	// On a Card page, own holds the Player, a callback for their standing, and onResets, which gets their resets count
-	// and returns the Card's new evaluate() result if it had to clear the Card.
+	// On a Card page, own holds the Player, a callback for their standing, one for the Tick Counts, and onResets, which
+	// gets their resets count and returns the Card's new evaluate() result if it had to clear the Card.
 	// Returns a function that publishes the Player's latest evaluate() result.
 	function showLeaderboard(container, gameId, roster, own) {
 		const player = own?.player;
@@ -563,6 +593,7 @@
 				if (own) {
 					const data = docs.get(player);
 					own.onStanding(standings.find((standing) => standing.initials === player));
+					own.onTickCounts(countTicks(roster, docs));
 					const cleared = own.onResets(data?.resets ?? 0);
 					if (cleared) {
 						latest = cleared;
@@ -605,9 +636,9 @@
 
 	// Writes only what changed since the last write, so a Score's reachedAt time stays the moment it was first reached.
 	function createScorePublisher(firestore, playerDoc, data, onError) {
-		let published = { score: data?.score ?? 0, ticksToGo: data?.ticksToGo, instantBingo: data?.instantBingo ?? false };
+		let published = { score: data?.score ?? 0, ticksToGo: data?.ticksToGo, instantBingo: data?.instantBingo ?? false, ticked: data?.ticked ?? [] };
 		const reached = new Set(Object.keys(data?.reachedAt ?? {}).map(Number));
-		return ({ score, ticksToGo, isInstantBingo }) => {
+		return ({ score, ticksToGo, isInstantBingo, tickedItems }) => {
 			const reachedAt = {};
 			for (let points = 1; points <= MAX_SCORE; points++) {
 				if (points <= score && !reached.has(points)) {
@@ -617,9 +648,9 @@
 					reachedAt[points] = firestore.deleteField();
 				}
 			}
-			const latest = { score, ticksToGo, instantBingo: isInstantBingo };
+			const latest = { score, ticksToGo, instantBingo: isInstantBingo, ticked: tickedItems };
 			const hasReachedAt = Object.keys(reachedAt).length > 0;
-			if (Object.keys(latest).every((key) => latest[key] === published[key]) && !hasReachedAt) {
+			if (Object.keys(latest).every((key) => JSON.stringify(latest[key]) === JSON.stringify(published[key])) && !hasReachedAt) {
 				return;
 			}
 			published = latest;
@@ -649,6 +680,17 @@
 			standing.rank = above && above.score === standing.score && above.time === standing.time ? above.rank : index + 1;
 		});
 		return standings;
+	}
+
+	// How many Players have Ticked each Item, by Item text. Every Player on the Roster counts, the Card's own Player too.
+	function countTicks(roster, docs) {
+		const counts = new Map();
+		for (const initials of roster.map(normalizeInitials)) {
+			for (const item of new Set(docs.get(initials)?.ticked)) {
+				counts.set(item, (counts.get(item) ?? 0) + 1);
+			}
+		}
+		return counts;
 	}
 
 	// Empty when the Player's Card is too far off its next Milestone to show.
@@ -762,6 +804,7 @@
 			ticksToGo: firestore.deleteField(),
 			instantBingo: firestore.deleteField(),
 			reachedAt: firestore.deleteField(),
+			ticked: firestore.deleteField(),
 			resets: firestore.increment(1)
 		}, { merge: true });
 

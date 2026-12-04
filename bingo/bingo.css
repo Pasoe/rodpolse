@@ -245,6 +245,18 @@ body {
 	outline-offset: 1px;
 }
 
+/* The Tick Count is tucked into the corner in faded ink, there if you look for it. */
+.tick-count {
+	position: absolute;
+	top: 2px;
+	right: 4px;
+	color: #b3a184;
+	font-size: clamp(8px, 2vw, 11px);
+	font-weight: 600;
+	line-height: 1;
+	pointer-events: none;
+}
+
 @keyframes glow {
 	from {
 		box-shadow: 0 0 0 2px var(--gold), 0 0 6px 1px rgba(244, 201, 93, 0.55);

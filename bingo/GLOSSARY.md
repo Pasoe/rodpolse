@@ -83,6 +83,10 @@ A Player's total Points, from 0 to 5.
 The fewest Ticks a Player still needs for their Card's next Milestone. A Full Card has none. The Instant Bingo doesn't count.
 _Avoid_: distance, remaining
 
+**Tick Count**:
+How many Players have Ticked an Item, shown in the corner of every Square holding it. Every Player counts, including the one looking at the Card. Like the Leaderboard, it stops changing while the game has ended.
+The Instant Bingo has no Tick Count.
+
 **Leaderboard**:
 Players ranked live by Score. Among equal Scores, the Player who reached that Score first ranks higher.
 Only Players with Points, or close enough to a Point to show their Ticks to Go, are listed.
