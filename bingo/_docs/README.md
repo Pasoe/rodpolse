@@ -1,0 +1,26 @@
+# Bingo docs
+
+Bingo for team parties. Squares hold things that might happen at the party, not numbers. The work under way turns the single, hard-coded Christmas Game into many Games that Bosses create and run.
+
+- [design.md](design.md): decisions, architecture, data model, invariants, permissions, routing, rules. Reference for every phase.
+- [testing.md](testing.md): the local test server and fake Firestore. The live Game is off limits.
+- `phases/`: one file per phase, with its steps and completion criteria.
+
+## Roadmap
+
+| Phase | Status | File |
+|---|---|---|
+| 0. Code split into ES modules | Done (`0fc0331`) | |
+| 1. Game in Firestore | **Next** | [phases/1-game-in-firestore.md](phases/1-game-in-firestore.md) |
+| 2. Permissions | | [phases/2-permissions.md](phases/2-permissions.md) |
+| 3. Multiple Games | | [phases/3-multiple-games.md](phases/3-multiple-games.md) |
+| 4. Open to everyone | | [phases/4-open-to-everyone.md](phases/4-open-to-everyone.md) |
+
+Later, unplanned: syncing Ticks across devices, configurable Card size and Milestones, real deletion of Games, real accounts beside passwords, a per-Game join password.
+
+## Working on a phase
+
+1. Read design.md, then the phase's file.
+2. Work through its steps; the phase is done when every completion criterion holds.
+3. Set its Status here to Done with the commit, and mark the next phase as Next.
+4. Fold anything the phase changed into design.md, so it stays the single source of truth.
