@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // Paste into Firebase console > Firestore Database > Rules, then Publish.
-// The bingo Leaderboard (bingo/bingo.js): anyone can read, and writes are only checked for shape.
+// The bingo Leaderboard (bingo/scripts/data/gameStore.js): anyone can read, and writes are only checked for shape.
 // The Boss page Resets a Player by writing score 0, clearing their Ticked Items and counting up resets, and ends or
 // resumes the game through the game document. While the game has ended only Resets can change a Player. The Boss
 // Password is only checked in the browser, so these rules can't tell the Boss apart from anyone else.

@@ -164,7 +164,7 @@ body {
 	-webkit-user-select: none;
 }
 
-/* Garland hands inflate when clicked, see createHandPops in bingo.js. */
+/* Garland hands inflate when clicked, see createHandPops in scripts/ui/garland.js. */
 .garland-hand {
 	cursor: pointer;
 	pointer-events: auto;
@@ -475,7 +475,7 @@ summary.leaderboard-title {
 	opacity: 0.75;
 }
 
-/* The Score as finger candles and the golden thumb, see renderPoints in bingo.js. The candle picture has wide
+/* The Score as finger candles and the golden thumb, see renderPoints in scripts/ui/standings.js. The candle picture has wide
    see-through sides, so candles overlap a little and stand taller than the row. */
 .standing .points {
 	display: flex;

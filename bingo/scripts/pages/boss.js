@@ -1,0 +1,161 @@
+import { connectGame } from "../data/gameStore.js";
+import { loadJson } from "../data/files.js";
+import { FREE_INDEX, LINES, MILESTONES, dealCard, evaluate, tickedItemsOf } from "../domain/card.js";
+import { rankPlayers } from "../domain/leaderboard.js";
+import { normalizeInitials } from "../domain/roster.js";
+import { shuffle } from "../util/random.js";
+import { app, element } from "../ui/dom.js";
+import { renderStandings } from "../ui/standings.js";
+
+// The Boss page's test data: the share of Players given the Instant Bingo, how far back their Points were reached, and
+// the most stray Ticks they get beside their Lines.
+const TEST_DATA = { instantBingoShare: 0.3, minutesBack: 30, maxStrayTicks: 4 };
+
+// Ends, resumes and Resets the game, and lists every Player live with a button to Reset them. A Reset sets the Score
+// to 0 and counts up the Player's resets, which tells their Card to clear its Ticks (see ui/leaderboard.js).
+// Resetting the game Resets every Player and resumes the game.
+// Test data Ticks random Lines on every Player's Card to try out the Leaderboard and the Tick Counts. It only writes
+// what the Card publishes, leaving the Ticks on the device alone, so a Card publishes over it on its next Tick, and
+// resetting the game clears it.
+export async function initBoss() {
+	const [game, roster] = await Promise.all([loadJson("game.json"), loadJson("roster.json")]);
+	const itemPool = [...new Set(game.items)];
+	document.title = `Boss – ${game.title}`;
+
+	const header = element("header", "header");
+	header.append(element("p", "title", game.title), element("h1", "player", "Boss"));
+	const gameState = element("p", "game-state", "Loading…");
+	const endOrResume = element("button", "boss-action", "End game");
+	const resetGame = element("button", "boss-action", "Reset game");
+	const controls = element("div", "boss-controls");
+	controls.append(gameState, endOrResume, resetGame);
+	const note = element("p", "boss-note");
+	note.setAttribute("role", "status");
+	const board = element("section", "leaderboard");
+	const status = element("p", "leaderboard-status", "Loading…");
+	const list = element("ol", "standings");
+	list.hidden = true;
+	board.append(element("h2", "leaderboard-title", "Players"), status, list);
+	// Test data sits below the Players, away from the real controls, with its own note so it is seen down there.
+	const addTestData = element("button", "boss-action test-data", "Add test data");
+	const testNote = element("p", "boss-note");
+	testNote.setAttribute("role", "status");
+	app.replaceChildren(header, controls, note, board, addTestData, testNote);
+	const setControlsEnabled = (isEnabled) => [endOrResume, resetGame, addTestData].forEach((button) => {
+		button.disabled = !isEnabled;
+	});
+	endOrResume.type = "button";
+	resetGame.type = "button";
+	addTestData.type = "button";
+	setControlsEnabled(false);
+
+	const store = await connectGame(game.salt);
+	let isEnded = false;
+
+	async function commit(question, action, doneText, addWrites) {
+		if (confirm(question)) {
+			await write(note, action, doneText, addWrites);
+		}
+	}
+
+	async function write(statusNote, action, doneText, addWrites) {
+		const batch = store.batch();
+		addWrites(batch);
+		statusNote.textContent = "Working…";
+		try {
+			await batch.commit();
+			statusNote.textContent = doneText;
+		} catch (error) {
+			statusNote.textContent = `Could not ${action}: ${error.message}`;
+		}
+	}
+
+	// Fewer Players get far, like at a real party: each Player aims for a number of Milestones and gets that many random
+	// Lines Ticked on their Card, or every Square for a Full Card, plus a few stray Ticks. The Score and Ticks to Go
+	// come from those Ticks, so a stray Tick can finish one more Line.
+	const addTestPlayer = (batch, player) => {
+		const squares = dealCard(itemPool, `${game.salt}|${player}`);
+		const targetMilestones = Math.floor(Math.random() ** 1.5 * (MILESTONES.length + 1));
+		const lines = targetMilestones === MILESTONES.length ? [[...squares.keys()]] : shuffle(LINES, Math.random).slice(0, targetMilestones);
+		const strayTicks = shuffle([...squares.keys()], Math.random).slice(0, Math.floor(Math.random() * (TEST_DATA.maxStrayTicks + 1)));
+		const ticked = new Set([FREE_INDEX, ...lines.flat(), ...strayTicks]);
+		const isInstantBingo = Math.random() < TEST_DATA.instantBingoShare;
+		const { score, ticksToGo, tickedItems } = evaluate({ ticked, isInstantBingo, tickedItems: tickedItemsOf(squares, ticked) });
+		const reachedAt = {};
+		let time = Date.now() - Math.random() * TEST_DATA.minutesBack * 60000;
+		for (let points = 1; points <= score; points++) {
+			reachedAt[points] = time;
+			time += Math.random() * (Date.now() - time);
+		}
+		batch.setTestScore(player, { score, ticksToGo, instantBingo: isInstantBingo, reachedAt, ticked: tickedItems });
+	};
+
+	const resetButton = (standing) => {
+		const name = standing.initials.toUpperCase();
+		const button = element("button", "reset", "Reset");
+		button.type = "button";
+		button.addEventListener("click", () => commit(`Reset ${name}? Their Score goes back to 0 and their Card is cleared.`,
+			`reset ${name}`, `Reset ${name}.`, (batch) => batch.resetPlayer(standing.initials)));
+		return button;
+	};
+
+	endOrResume.addEventListener("click", () => {
+		const isEnding = !isEnded;
+		commit(
+			isEnding
+				? "End the game? The Leaderboard stops changing, but Players can still Tick their Cards."
+				: "Resume the game? Cards publish their Scores again, including Ticks made while the game had ended.",
+			isEnding ? "end the game" : "resume the game",
+			isEnding ? "Ended the game." : "Resumed the game.",
+			(batch) => batch.setEnded(isEnding)
+		);
+	});
+
+	resetGame.addEventListener("click", () => commit(
+		"Reset the game? Every Score goes back to 0, every Card is cleared and the game is resumed.",
+		"reset the game",
+		"Reset the game.",
+		(batch) => {
+			batch.setEnded(false);
+			roster.map(normalizeInitials).forEach((player) => batch.resetPlayer(player));
+		}
+	));
+
+	// Typing TEST, rather than clicking OK, keeps test data from replacing real Scores by accident.
+	addTestData.addEventListener("click", () => {
+		if (isEnded) {
+			testNote.textContent = "Resume the game first: an ended game takes no new Scores.";
+			return;
+		}
+		const answer = prompt("Add test data? Every Player gets random Ticks and the Score they make in place of their real ones. Cards keep their own Ticks; reset the game to clear it.\n\nType TEST to go ahead.");
+		if (answer === null) {
+			return;
+		}
+		if (answer.trim().toUpperCase() !== "TEST") {
+			testNote.textContent = "No test data added: type TEST to add it.";
+			return;
+		}
+		write(testNote, "add test data", "Added test data.",
+			(batch) => roster.map(normalizeInitials).forEach((player) => addTestPlayer(batch, player)));
+	});
+
+	store.watchGame((latestGame) => {
+		isEnded = latestGame.isEnded;
+		gameState.textContent = isEnded ? "The game has ended." : "The game is running.";
+		endOrResume.textContent = isEnded ? "Resume game" : "End game";
+		setControlsEnabled(true);
+	}, (error) => {
+		gameState.textContent = `The game is unavailable: ${error.message}`;
+		setControlsEnabled(false);
+	});
+
+	store.watchPlayers((players) => {
+		renderStandings(list, rankPlayers(roster, players), undefined, resetButton);
+		status.hidden = true;
+		list.hidden = false;
+	}, (error) => {
+		status.textContent = `The Players are unavailable: ${error.message}`;
+		status.hidden = false;
+		list.hidden = true;
+	});
+}

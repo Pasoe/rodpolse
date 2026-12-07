@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# The prefixes must match LOCKS in bingo.js.
+# The prefixes must match LOCKS in scripts/ui/lock.js.
 $locks = @{
 	Player = @{ Label = 'Password'; Property = 'passwordHash'; Prefix = 'bingo-password|' }
 	Boss = @{ Label = 'Boss Password'; Property = 'bossPasswordHash'; Prefix = 'bingo-boss-password|' }

@@ -1,0 +1,463 @@
+import { round, round3 } from "../util/numbers.js";
+import { mulberry32 } from "../util/random.js";
+import { observeSize } from "./dom.js";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SAUSAGE_COLORS = ["#c93a24", "#d9472d", "#b5301d", "#e25a3a"];
+// Fractal hands on the garland: [straight edge (0 top, 1 right, 2 bottom, 3 left), fraction along it, tilt in degrees].
+// Side hands are only drawn when there is room beside the frame.
+const HAND_SPOTS = [[0, 0.2, -28], [0, 0.8, 28], [1, 0.5, 10], [2, 0.2, -28], [2, 0.8, 28], [3, 0.5, -10]];
+// A right hand seen from the palm, wrist at (0, 0), pointing up.
+const HAND_PALM = "M-0.13 0.02C-0.19 -0.1 -0.24 -0.28 -0.22 -0.42C-0.21 -0.5 -0.12 -0.52 -0.02 -0.52C0.08 -0.53 0.19 -0.5 0.2 -0.43C0.24 -0.32 0.27 -0.18 0.14 0.02Z";
+// [knuckle x, knuckle y, angle from straight up in degrees, length, width] for pinky, ring, middle, index and thumb.
+const HAND_FINGERS = [
+	[-0.16, -0.42, -38, 0.36, 0.075],
+	[-0.06, -0.48, -14, 0.45, 0.085],
+	[0.05, -0.5, 6, 0.5, 0.09],
+	[0.15, -0.46, 26, 0.44, 0.088],
+	[0.17, -0.15, 62, 0.34, 0.1]
+];
+const FRACTAL_LEVELS = 3;
+const SUB_HAND_SCALE = 0.45;
+// Fingers that carry a smaller hand are stretched and thickened, like arms.
+const ARM_STRETCH = 1.2;
+const ARM_THICKENING = 1.45;
+// Hand size in frame paddings, and how far a whole fractal hand reaches from its wrist, in hand sizes.
+const HAND_SIZE = 1.2;
+const HAND_REACH = fractalReach(0);
+// Hand markup is in hand-sized units, so it is the same for every garland and only built once.
+const handMarkupCache = [];
+// Each click inflates a garland hand a little and the last one bursts it into sausages. A burst hand slowly grows
+// back, and a hand left alone deflates one click at a time. Times are in seconds.
+const HAND_POP = { clicks: 8, growthPerClick: 0.07, deflateDelay: 1, deflateStep: 0.5, burstSausages: 36, minRegrow: 15, maxRegrow: 30 };
+const HAND_BOUNCE = "transform 0.3s cubic-bezier(0.3, 2.2, 0.5, 1)";
+// A few needles are decorated: some end in a tiny sausage hand, some sprout two mini sausages.
+const NEEDLE_HAND_SHARE = 0.05;
+const NEEDLE_TWIG_SHARE = 0.4;
+const TWIG_COLOR = "#f0694a";
+// For each sprout level: [where along the parent sausage, length as a fraction of the parent] for each pair of sprouts.
+const TWIG_LEVELS = [[[0.55, 0.6]], [[0.6, 0.55]]];
+const SPROUT_ANGLE = 0.7;
+// The garland is still until an occasional gust sweeps across it. Times are in seconds, speed in px per second.
+const BREEZE = { minPause: 3, maxPause: 10, gustSeconds: 2.6, speed: 420, flutterHz: 1.3 };
+// How far each kind of sausage leans in the strongest gust, in degrees.
+const SWAY_DEGREES = { needle: 7, finger: 3.5, hand: 1.8, bow: 3 };
+
+export function mountGarland(frame, sky) {
+	const svg = document.createElementNS(SVG_NS, "svg");
+	svg.setAttribute("class", "garland");
+	svg.setAttribute("aria-hidden", "true");
+	frame.append(svg);
+	const breeze = createBreeze();
+	const handPops = createHandPops(svg, sky.burst);
+	const draw = () => {
+		const box = frame.getBoundingClientRect();
+		const pad = parseFloat(getComputedStyle(frame).paddingLeft);
+		const sideRoom = Math.min(box.left, document.documentElement.clientWidth - box.right);
+		svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
+		svg.innerHTML = garlandMarkup(box.width, box.height, pad, sideRoom);
+		breeze.setSwayers(svg, box.width);
+		handPops.setHands();
+	};
+	window.addEventListener("resize", observeSize(frame, draw));
+}
+
+// Clickable garland hands that inflate, burst and grow back. Their state outlives redraws of the garland.
+function createHandPops(svg, burst) {
+	const hands = HAND_SPOTS.map(() => ({ node: null, inflation: 0, deflateTimer: 0, regrowStart: 0, regrowMs: 0 }));
+
+	svg.addEventListener("click", (event) => {
+		const node = event.target.closest(".garland-hand");
+		if (node) {
+			poke(hands[node.getAttribute("data-hand")]);
+		}
+	});
+
+	function poke(hand) {
+		clearTimeout(hand.deflateTimer);
+		if (hand.inflation + 1 < HAND_POP.clicks) {
+			setInflation(hand, hand.inflation + 1, HAND_BOUNCE);
+			hand.deflateTimer = setTimeout(() => deflate(hand), HAND_POP.deflateDelay * 1000);
+			return;
+		}
+		const box = hand.node.getBoundingClientRect();
+		burst(box.left + box.width / 2, box.top + box.height / 2, HAND_POP.burstSausages);
+		setInflation(hand, 0, "none");
+		hand.regrowStart = performance.now();
+		hand.regrowMs = (HAND_POP.minRegrow + Math.random() * (HAND_POP.maxRegrow - HAND_POP.minRegrow)) * 1000;
+		showRegrowth(hand);
+		setTimeout(() => hand.node && hand.node.classList.remove("regrowing"), hand.regrowMs);
+	}
+
+	function deflate(hand) {
+		if (hand.inflation > 0) {
+			setInflation(hand, hand.inflation - 1, `transform ${HAND_POP.deflateStep}s linear`);
+			hand.deflateTimer = setTimeout(() => deflate(hand), HAND_POP.deflateStep * 1000);
+		}
+	}
+
+	function setInflation(hand, inflation, transition) {
+		hand.inflation = inflation;
+		if (hand.node) {
+			hand.node.style.transition = transition;
+			hand.node.style.transform = `scale(${1 + inflation * HAND_POP.growthPerClick})`;
+		}
+	}
+
+	// A burst hand grows back from nothing and can't be clicked until it is whole again.
+	function showRegrowth(hand) {
+		const elapsed = performance.now() - hand.regrowStart;
+		const isRegrowing = elapsed < hand.regrowMs;
+		hand.node.classList.toggle("regrowing", isRegrowing);
+		if (isRegrowing) {
+			hand.node.animate([{ transform: "scale(0)" }, { transform: "scale(1)" }], hand.regrowMs).currentTime = elapsed;
+		}
+	}
+
+	return {
+		setHands() {
+			hands.forEach((hand) => {
+				hand.node = null;
+			});
+			for (const node of svg.querySelectorAll(".garland-hand")) {
+				const hand = hands[node.getAttribute("data-hand")];
+				hand.node = node;
+				setInflation(hand, hand.inflation, "none");
+				showRegrowth(hand);
+			}
+		}
+	};
+}
+
+// Occasional gusts that sweep across the garland from one side and settle again. Between gusts nothing moves or redraws.
+function createBreeze() {
+	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+	let swayers = [];
+	let width = 0;
+	let gusts = [];
+	let frameId = 0;
+
+	function step(nowMs) {
+		const now = nowMs / 1000;
+		const crossingSeconds = width / BREEZE.speed;
+		gusts = gusts.filter((gust) => now - gust.start < BREEZE.gustSeconds + crossingSeconds);
+		for (const swayer of swayers) {
+			let angle = 0;
+			for (const gust of gusts) {
+				const distanceFromGustSide = gust.direction > 0 ? swayer.x : width - swayer.x;
+				const age = now - gust.start - distanceFromGustSide / BREEZE.speed;
+				if (age > 0 && age < BREEZE.gustSeconds) {
+					const envelope = Math.sin((Math.PI * age) / BREEZE.gustSeconds) ** 2;
+					const flutter = Math.sin(2 * Math.PI * BREEZE.flutterHz * age + swayer.phase);
+					angle += swayer.degrees * gust.strength * envelope * (0.6 * gust.direction + 0.4 * flutter);
+				}
+			}
+			angle = Math.round(angle * 100) / 100;
+			if (angle !== swayer.angle) {
+				swayer.angle = angle;
+				swayer.node.setAttribute("transform", `rotate(${angle})`);
+			}
+		}
+		frameId = gusts.length ? requestAnimationFrame(step) : 0;
+	}
+
+	function gust() {
+		if (swayers.length && !document.hidden && !reducedMotion.matches) {
+			gusts.push({ start: performance.now() / 1000, strength: 0.35 + Math.random() * 0.65, direction: Math.random() < 0.5 ? 1 : -1 });
+			if (!frameId) {
+				frameId = requestAnimationFrame(step);
+			}
+		}
+		setTimeout(gust, (BREEZE.minPause + Math.random() * (BREEZE.maxPause - BREEZE.minPause)) * 1000);
+	}
+	setTimeout(gust, (1 + Math.random() * 2) * 1000);
+
+	return {
+		setSwayers(svg, svgWidth) {
+			width = svgWidth;
+			swayers = [...svg.querySelectorAll("[data-sway]")].map((node) => ({
+				node,
+				x: Number(node.closest("[data-x]").getAttribute("data-x")),
+				degrees: SWAY_DEGREES[node.getAttribute("data-sway")],
+				phase: Math.random() * Math.PI * 2,
+				angle: 0
+			}));
+		}
+	};
+}
+
+// A wavy sausage stem around the frame, small sausages as pine needles, fractal sausage hands and sausage bows on the corners.
+function garlandMarkup(width, height, pad, sideRoom) {
+	const random = mulberry32(7);
+	const inset = pad / 2;
+	const radius = pad * 0.7;
+	const path = roundedRect(inset, inset, width - inset, height - inset, radius);
+	const stemWidth = pad * 0.3;
+	const needleLength = pad * 0.44;
+	const needleWidth = pad * 0.2;
+	const waveAmplitude = pad * 0.06;
+	const wavelength = path.length / Math.max(1, Math.round(path.length / (pad * 2.2)));
+
+	const waved = (distance) => {
+		const point = path.at(distance);
+		const offset = Math.sin((distance / wavelength) * Math.PI * 2) * waveAmplitude;
+		return { ...point, x: point.x + point.nx * offset, y: point.y + point.ny * offset };
+	};
+
+	const handSize = pad * HAND_SIZE;
+	const sideHandsFit = sideRoom >= HAND_REACH * handSize - inset;
+	const handSpots = HAND_SPOTS
+		.map(([edge, fraction, tilt], id) => ({ id, edge, distance: path.straights[edge].start + path.straights[edge].length * fraction, tilt }))
+		.filter(({ edge }) => sideHandsFit || edge % 2 === 0);
+	const isNearHand = (distance) => handSpots.some((spot) => Math.abs(distance - spot.distance) < pad * 0.35);
+
+	const needles = [];
+	const spacing = needleWidth * 1.6;
+	for (let distance = 0; distance < path.length; distance += spacing) {
+		for (const side of [1, -1]) {
+			const needleDistance = distance + (side < 0 ? spacing / 2 : 0);
+			const angle = 0.7 + random() * 0.45;
+			const length = needleLength * (0.85 + random() * 0.3);
+			const color = SAUSAGE_COLORS[Math.floor(random() * SAUSAGE_COLORS.length)];
+			const decorationRoll = random();
+			if (side > 0 && isNearHand(needleDistance)) {
+				continue;
+			}
+			const decoration = side > 0 && decorationRoll < NEEDLE_HAND_SHARE
+				? "hand"
+				: decorationRoll > 1 - NEEDLE_TWIG_SHARE ? "twig" : null;
+			const point = waved(needleDistance);
+			const dx = point.nx * side * Math.cos(angle) + point.tx * Math.sin(angle);
+			const dy = point.ny * side * Math.cos(angle) + point.ty * Math.sin(angle);
+			const start = stemWidth * 0.2;
+			needles.push(needleMarkup(point.x + dx * start, point.y + dy * start, Math.atan2(dy, dx), length - start, needleWidth, color, decoration));
+		}
+	}
+
+	const stemPoints = [];
+	for (let distance = 0; distance < path.length; distance += 3) {
+		const point = waved(distance);
+		stemPoints.push(`${round(point.x)} ${round(point.y)}`);
+	}
+	const stemPath = `M${stemPoints.join("L")}Z`;
+	const highlightShift = round(-stemWidth * 0.15);
+	const stem = `<path d="${stemPath}" fill="none" stroke="#4a0f07" stroke-width="${round(stemWidth + 2)}" stroke-linejoin="round"/>`
+		+ `<path d="${stemPath}" fill="none" stroke="#8a2414" stroke-width="${round(stemWidth)}" stroke-linejoin="round"/>`
+		+ `<path d="${stemPath}" fill="none" stroke="rgba(255, 200, 180, 0.35)" stroke-width="${round(stemWidth * 0.3)}" stroke-linejoin="round" transform="translate(${highlightShift} ${highlightShift})"/>`;
+
+	const links = [];
+	const linkSpacing = path.length / Math.max(1, Math.round(path.length / (pad * 2.6)));
+	for (let distance = linkSpacing / 2; distance < path.length; distance += linkSpacing) {
+		const point = waved(distance);
+		const half = stemWidth * 0.55;
+		links.push(`<line x1="${round(point.x + point.nx * half)}" y1="${round(point.y + point.ny * half)}" x2="${round(point.x - point.nx * half)}" y2="${round(point.y - point.ny * half)}" stroke="#4a0f07" stroke-width="${round(Math.max(1.5, stemWidth * 0.18))}" stroke-linecap="round"/>`);
+	}
+
+	const hands = handSpots.map(({ id, distance, tilt }) => {
+		const point = waved(distance);
+		const rotation = (Math.atan2(point.nx, -point.ny) * 180) / Math.PI + tilt;
+		return fractalHandMarkup(point.x, point.y, rotation, handSize, tilt > 0, id);
+	});
+
+	const cornerOffset = inset + radius * (1 - Math.SQRT1_2);
+	const bows = [
+		[cornerOffset, cornerOffset, -45],
+		[width - cornerOffset, cornerOffset, 45],
+		[width - cornerOffset, height - cornerOffset, 135],
+		[cornerOffset, height - cornerOffset, -135]
+	].map(([x, y, rotation]) => bowMarkup(x, y, rotation, pad));
+
+	return fractalHandDefs() + needles.join("") + stem + links.join("") + hands.join("") + bows.join("");
+}
+
+// Drawn pointing along +x from its base, so the breeze rotates it around the stem. A few needles sprout two
+// mini sausages (a twig) or end in a tiny sausage hand.
+function needleMarkup(x, y, angle, length, width, color, decoration) {
+	const highlightSide = Math.cos(angle) - Math.sin(angle) < 0 ? 1 : -1;
+	let sausages = sausageLine(0, 0, length, 0, width, color, highlightSide * width * 0.2);
+	if (decoration === "twig") {
+		sausages += sproutsMarkup(0, 0, 0, length, width, 0);
+	}
+	if (decoration === "hand") {
+		sausages += `<use href="#sausage-hand-leaf" transform="translate(${round(length)} 0) rotate(90) scale(${round(length * 0.65)})"/>`;
+	}
+	return `<g data-x="${round(x)}" transform="translate(${round(x)} ${round(y)}) rotate(${round((angle * 180) / Math.PI)})">`
+		+ `<g data-sway="needle">${sausages}</g></g>`;
+}
+
+// Mini sausages sprouting in pairs from a sausage, each sprouting smaller ones in turn, one TWIG_LEVELS entry per level.
+// Sprouts sit on the outer half and on top, since neighbouring needles cover the base half.
+function sproutsMarkup(x, y, angle, length, width, level) {
+	if (level >= TWIG_LEVELS.length) {
+		return "";
+	}
+	return TWIG_LEVELS[level].flatMap(([start, size]) => [1, -1].map((side) => {
+		const sproutX = x + Math.cos(angle) * length * start;
+		const sproutY = y + Math.sin(angle) * length * start;
+		const sproutAngle = angle + side * SPROUT_ANGLE;
+		const sproutLength = length * size;
+		const sproutWidth = width * 0.5;
+		return sausageLine(sproutX, sproutY, sproutX + Math.cos(sproutAngle) * sproutLength, sproutY + Math.sin(sproutAngle) * sproutLength, sproutWidth, TWIG_COLOR)
+			+ sproutsMarkup(sproutX, sproutY, sproutAngle, sproutLength, sproutWidth, level + 1);
+	})).join("");
+}
+
+// An outlined sausage between two points, with an optional highlight offset sideways by highlightY.
+function sausageLine(x1, y1, x2, y2, width, color, highlightY) {
+	const ends = `x1="${round(x1)}" y1="${round(y1)}" x2="${round(x2)}" y2="${round(y2)}"`;
+	let markup = `<line ${ends} stroke="#5c140b" stroke-width="${round(width + Math.min(1.4, width * 0.5))}" stroke-linecap="round"/>`
+		+ `<line ${ends} stroke="${color}" stroke-width="${round(width)}" stroke-linecap="round"/>`;
+	if (highlightY !== undefined) {
+		markup += `<line x1="${round(x1 + (x2 - x1) * 0.25)}" y1="${round(highlightY)}" x2="${round(x1 + (x2 - x1) * 0.75)}" y2="${round(highlightY)}" stroke="rgba(255, 220, 200, 0.4)" stroke-width="${round(width * 0.3)}" stroke-linecap="round"/>`;
+	}
+	return markup;
+}
+
+// A sausage arm ending in a fractal hand, pointing up from its base at (0, 0) in hand-sized units. The hand can be
+// clicked (see createHandPops), and a see-through circle over it makes it easy to hit.
+function fractalHandMarkup(x, y, rotation, scale, isMirrored, id) {
+	const arm = unitSausage("M0 0.3L0 -0.02", 0.24, SAUSAGE_COLORS[1]);
+	const hitArea = '<circle cy="-0.45" r="0.55" fill="transparent"/>';
+	return `<g data-x="${round(x)}" transform="translate(${round(x)} ${round(y)}) rotate(${round(rotation)}) scale(${round(scale)})">`
+		+ `<g data-sway="hand"><g class="garland-hand" data-hand="${id}">${hitArea}`
+		+ `<g${isMirrored ? ' transform="scale(-1 1)"' : ""}>${arm}${handLevelMarkup(0)}</g></g></g></g>`;
+}
+
+// The tiniest hands are shared through <use>. CSS animations don't run inside <use> copies, so the bigger levels are inlined.
+function fractalHandDefs() {
+	return `<defs><g id="sausage-hand-leaf">${handLevelMarkup(FRACTAL_LEVELS - 1)}</g></defs>`;
+}
+
+// A hand pointing up from its wrist at (0, 0). Unless it is the smallest level, every finger carries the next,
+// smaller level at its tip and wiggles at its knuckle. Detail drops with each level since those hands are tiny.
+function handLevelMarkup(level) {
+	if (handMarkupCache[level]) {
+		return handMarkupCache[level];
+	}
+	const isLeaf = level === FRACTAL_LEVELS - 1;
+	const detail = level === 0 ? "full" : isLeaf ? "flat" : "outlined";
+	const fingers = HAND_FINGERS.map(([x, y, angle, length, fingerWidth], index) => {
+		const reach = isLeaf ? length : length * ARM_STRETCH;
+		const width = isLeaf ? fingerWidth : round3(fingerWidth * ARM_THICKENING);
+		const radians = (angle * Math.PI) / 180;
+		const [dx, dy] = [Math.sin(radians), -Math.cos(radians)];
+		const [px, py] = [-dy, dx];
+		const tipX = x + dx * reach;
+		const tipY = y + dy * reach;
+		const bend = -Math.sign(angle) * 0.04 * reach;
+		const d = `M${x} ${y}Q${round3((x + tipX) / 2 + px * bend)} ${round3((y + tipY) / 2 + py * bend)} ${round3(tipX)} ${round3(tipY)}`;
+		let finger = unitSausage(d, width, SAUSAGE_COLORS[index % SAUSAGE_COLORS.length], detail);
+		if (detail === "full") {
+			finger += [0.4, 0.72].map((t) => {
+				const cx = x + dx * reach * t;
+				const cy = y + dy * reach * t;
+				const half = width * 0.42;
+				return `<path d="M${round3(cx - px * half)} ${round3(cy - py * half)}L${round3(cx + px * half)} ${round3(cy + py * half)}" stroke="#4a0f07" stroke-width="0.014" stroke-linecap="round"/>`;
+			}).join("");
+		}
+		if (isLeaf) {
+			return finger;
+		}
+		const subHand = level + 1 === FRACTAL_LEVELS - 1 ? '<use href="#sausage-hand-leaf"/>' : handLevelMarkup(level + 1);
+		finger += `<g transform="translate(${round3(tipX)} ${round3(tipY)}) rotate(${angle}) scale(${SUB_HAND_SCALE})">${subHand}</g>`;
+		return `<g transform="translate(${x} ${y})"><g data-sway="finger">`
+			+ `<g transform="translate(${-x} ${-y})">${finger}</g></g></g>`;
+	}).join("");
+	handMarkupCache[level] = fingers + palmMarkup(detail);
+	return handMarkupCache[level];
+}
+
+function fractalReach(level) {
+	const isLeaf = level === FRACTAL_LEVELS - 1;
+	return Math.max(...HAND_FINGERS.map(([x, y, angle, length, width]) => {
+		const reach = isLeaf ? length : length * ARM_STRETCH;
+		const radians = (angle * Math.PI) / 180;
+		const tip = Math.hypot(x + Math.sin(radians) * reach, y - Math.cos(radians) * reach);
+		return tip + (isLeaf ? width / 2 : SUB_HAND_SCALE * fractalReach(level + 1));
+	}));
+}
+
+function palmMarkup(detail) {
+	const outline = detail === "flat" ? "" : ' stroke="#4a0f07" stroke-width="0.035"';
+	let palm = `<path d="${HAND_PALM}" fill="${detail === "flat" ? SAUSAGE_COLORS[0] : SAUSAGE_COLORS[1]}"${outline} stroke-linejoin="round"/>`;
+	if (detail === "full") {
+		const crease = 'fill="none" stroke="rgba(74, 15, 7, 0.5)" stroke-width="0.014" stroke-linecap="round"';
+		palm += '<path d="M-0.16 -0.1C-0.2 -0.22 -0.2 -0.34 -0.17 -0.42" fill="none" stroke="rgba(255, 215, 195, 0.5)" stroke-width="0.04" stroke-linecap="round"/>'
+			+ `<path d="M0.13 -0.36C0.02 -0.3 -0.03 -0.16 0.02 -0.03" ${crease}/>`
+			+ `<path d="M-0.18 -0.38C-0.08 -0.33 0.04 -0.34 0.12 -0.4" ${crease}/>`
+			+ `<path d="M-0.17 -0.28C-0.08 -0.25 0.02 -0.24 0.08 -0.21" ${crease}/>`;
+	}
+	return palm;
+}
+
+function bowMarkup(x, y, rotation, scale) {
+	const loopsAndTails = [
+		"M0 0C-0.1 0.25 -0.2 0.45 -0.32 0.62",
+		"M0 0C0.1 0.25 0.25 0.42 0.4 0.56",
+		"M0 0C-0.25 -0.55 -0.95 -0.6 -0.9 -0.1C-0.88 0.25 -0.35 0.2 0 0",
+		"M0 0C0.25 -0.55 0.95 -0.6 0.9 -0.1C0.88 0.25 0.35 0.2 0 0"
+	].map((d) => unitSausage(d, 0.2, "#e8553a")).join("");
+	const knot = '<circle r="0.17" fill="#e8553a" stroke="#4a0f07" stroke-width="0.05"/>'
+		+ '<circle cx="-0.05" cy="-0.05" r="0.06" fill="rgba(255, 215, 195, 0.55)"/>';
+	return `<g data-x="${round(x)}" transform="translate(${round(x)} ${round(y)}) rotate(${rotation}) scale(${round(scale)})">`
+		+ `<g data-sway="bow">${loopsAndTails}${knot}</g></g>`;
+}
+
+// An outlined, highlighted sausage along a path, for shapes drawn in scaled units. Small shapes skip the finer detail.
+function unitSausage(d, width, color, detail = "full") {
+	const attributes = `d="${d}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+	const shift = round3(width * 0.17);
+	const outline = detail === "flat" ? "" : `<path ${attributes} stroke="#4a0f07" stroke-width="${round3(width * 1.4)}"/>`;
+	const highlight = detail === "full"
+		? `<path ${attributes} stroke="rgba(255, 215, 195, 0.55)" stroke-width="${round3(width * 0.3)}" transform="translate(-${shift} -${shift})"/>`
+		: "";
+	return `${outline}<path ${attributes} stroke="${color}" stroke-width="${width}"/>${highlight}`;
+}
+
+// Clockwise rounded rectangle walked by distance; n is the outward normal.
+function roundedRect(x0, y0, x1, y1, radius) {
+	const straightX = x1 - x0 - 2 * radius;
+	const straightY = y1 - y0 - 2 * radius;
+	const arc = (Math.PI * radius) / 2;
+	const segments = [
+		{ length: straightX, line: [x0 + radius, y0, 1, 0] },
+		{ length: arc, arc: [x1 - radius, y0 + radius, -Math.PI / 2] },
+		{ length: straightY, line: [x1, y0 + radius, 0, 1] },
+		{ length: arc, arc: [x1 - radius, y1 - radius, 0] },
+		{ length: straightX, line: [x1 - radius, y1, -1, 0] },
+		{ length: arc, arc: [x0 + radius, y1 - radius, Math.PI / 2] },
+		{ length: straightY, line: [x0, y1 - radius, 0, -1] },
+		{ length: arc, arc: [x0 + radius, y0 + radius, Math.PI] }
+	];
+	const total = segments.reduce((sum, segment) => sum + segment.length, 0);
+	const pointWithTangent = (x, y, tx, ty) => ({ x, y, tx, ty, nx: ty, ny: -tx });
+	const straights = [];
+	let start = 0;
+	for (const segment of segments) {
+		if (segment.line) {
+			straights.push({ start, length: segment.length });
+		}
+		start += segment.length;
+	}
+
+	return {
+		length: total,
+		straights,
+		at(distance) {
+			let remaining = ((distance % total) + total) % total;
+			for (const segment of segments) {
+				if (remaining <= segment.length) {
+					if (segment.line) {
+						const [x, y, tx, ty] = segment.line;
+						return pointWithTangent(x + tx * remaining, y + ty * remaining, tx, ty);
+					}
+					const [cx, cy, startAngle] = segment.arc;
+					const angle = startAngle + remaining / radius;
+					return pointWithTangent(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle), -Math.sin(angle), Math.cos(angle));
+				}
+				remaining -= segment.length;
+			}
+			return pointWithTangent(x0 + radius, y0, 1, 0);
+		}
+	};
+}

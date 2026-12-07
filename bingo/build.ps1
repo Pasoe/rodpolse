@@ -21,7 +21,7 @@ $template = @'
 </head>
 <body>
 	<main id="app" class="app"></main>
-	<script src="../bingo.js"></script>
+	<script type="module" src="../scripts/main.js"></script>
 </body>
 </html>
 '@
