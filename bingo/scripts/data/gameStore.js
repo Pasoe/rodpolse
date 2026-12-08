@@ -1,14 +1,14 @@
 import { MAX_SCORE } from "../domain/card.js";
-import { STATUS, VISIBILITY, canJoin } from "../domain/game.js";
+import { STATUS, canJoin } from "../domain/game.js";
 import { connectFirestore } from "./firebase.js";
 
 // The only code that knows how a Game is stored in Firestore.
 //
 // The Game document games/<gameId> holds { title, freeSquare, items, instantBingoItems, seed, status, round, seats,
-// createdBy, createdAt, visibility, schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt
-// from, the Game Status, the current Round, the next free Seat, who created the Game and when, and whether the Lobby
-// lists it. A Game without schemaVersion is from before phase 1, and isn't ready to be played. The live Game has no
-// createdBy, createdAt or visibility, as it was made before phase 3; it counts as unlisted.
+// createdBy, createdAt, schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from, the
+// Game Status, the current Round, the next free Seat, and who created the Game and when. A Game without schemaVersion is
+// from before phase 1, and isn't ready to be played. The live Game has no createdBy or createdAt, as it was made before
+// phase 3. Games made before every Game was listed may still hold a visibility field, which nothing reads.
 //
 // Each Player has a document games/<gameId>/players/<initials> holding { uid, seat, round, joinedAt, score, ticksToGo,
 // instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt }: the device that claimed their Card, their
@@ -132,7 +132,7 @@ export async function connectGame(gameId) {
 				setStatus(status) {
 					batch.update(gameDoc, { status });
 				},
-				// Any of { title, visibility }, and while Draft { items, instantBingoItems, freeSquare }.
+				// { title }, and while Draft { items, instantBingoItems, freeSquare }.
 				edit(fields) {
 					batch.update(gameDoc, fields);
 				},
@@ -201,8 +201,7 @@ export function toGame(data) {
 		round: data.round ?? 0,
 		seats: data.seats ?? 0,
 		createdBy: data.createdBy ?? null,
-		createdAt: toMillis(data.createdAt),
-		visibility: data.visibility ?? VISIBILITY.unlisted
+		createdAt: toMillis(data.createdAt)
 	};
 }
 

@@ -4,10 +4,12 @@ import { loadTemplates } from "../data/templates.js";
 import { bossUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
 import { createGameForm } from "../ui/gameForm.js";
+import { createItemPicker } from "../ui/itemPicker.js";
 
 // Create Game, /bingo/new/: any device creates Games. The new Game starts as a Draft, with this device as its first
 // Boss, and opens on its Boss page, where the Pools can still be edited until it is started. Pools can be copied from a
-// Template or from a Game this device is a Boss of; the Big Boss can copy from any Game.
+// Template or from a Game this device is a Boss of; the Big Boss can copy from any Game. Single Items can be picked
+// from those and from the Lobby's Games too.
 export async function initNewGame() {
 	document.title = "Create Game";
 	document.body.classList.add("boss");
@@ -17,9 +19,10 @@ export async function initNewGame() {
 		console.error(error);
 		return [];
 	};
-	const [templates, existing] = await Promise.all([
+	const [templates, existing, lobby] = await Promise.all([
 		loadTemplates().catch(logAndSkip),
-		(isBigBoss ? games.listAll() : games.listMine()).catch(logAndSkip)
+		(isBigBoss ? games.listAll() : games.listMine()).catch(logAndSkip),
+		games.listLobby().catch(logAndSkip)
 	]);
 	const sources = new Map([
 		...templates.map((template) => [`template:${template.id}`, template]),
@@ -51,11 +54,13 @@ export async function initNewGame() {
 	const copyLabel = element("label", "visually-hidden", "Copy the Pools from a Template or a Game");
 	copyLabel.htmlFor = copyFrom.id;
 	const gameForm = createGameForm();
+	const pickable = new Map([...existing, ...lobby].map(({ id, game }) => [id, { ...game, title: game.title || id }]));
+	const picker = createItemPicker([...templates, ...pickable.values()], (pool, items) => gameForm.addItems(pool, items));
 	const passwordLabel = element("label", "", "Boss Password, for the Bosses who will run the Game");
 	const password = element("input");
 	Object.assign(password, { id: "boss-password", type: "password", autocomplete: "new-password", required: true });
 	passwordLabel.htmlFor = password.id;
-	gameForm.element.append(passwordLabel, password);
+	gameForm.element.append(...(picker ? [picker] : []), passwordLabel, password);
 	const create = element("button", "boss-action", "Create Game");
 	const note = element("p", "boss-note");
 	note.setAttribute("role", "status");

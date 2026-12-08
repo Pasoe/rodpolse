@@ -214,7 +214,7 @@ export async function initBoss(gameId) {
 		(batch) => batch.setStatus(STATUS.archived)
 	));
 
-	// Outside Draft only the title and visibility can change; the Pools are locked.
+	// Outside Draft only the title can change; the Pools are locked.
 	editor.addEventListener("submit", (event) => {
 		event.preventDefault();
 		const fields = gameForm.read();
@@ -222,9 +222,8 @@ export async function initBoss(gameId) {
 			editNote.textContent = "The Game needs a title.";
 			return;
 		}
-		const { title: newTitle, visibility } = fields;
 		isEdited = false;
-		write(editNote, "save", "Saved.", (batch) => batch.edit(canEditPools(game.status) ? fields : { title: newTitle, visibility }));
+		write(editNote, "save", "Saved.", (batch) => batch.edit(canEditPools(game.status) ? fields : { title: fields.title }));
 	});
 
 	// Typing TEST, rather than clicking OK, keeps test data from replacing real Scores by accident.

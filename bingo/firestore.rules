@@ -55,8 +55,7 @@ service cloud.firestore {
 
     match /games/{game} {
       allow get: if true;
-      // Unlisted Games can't be enumerated; Bosses reach their Games by ID.
-      allow list: if resource.data.get('visibility', 'unlisted') == 'listed' || (signedIn() && isBigBoss());
+      allow list: if true;
       allow create: if signedIn() && isNewGame() && canCreateGame();
       allow update: if signedIn()
         && (isSeatTaken() || ((isStatusChange() || isResetGame() || isEdit()) && canManage(game)));
@@ -65,7 +64,7 @@ service cloud.firestore {
       function isNewGame() {
         let created = request.resource.data;
         let keys = ['title', 'freeSquare', 'items', 'instantBingoItems', 'seed', 'status', 'round', 'seats', 'createdBy',
-          'createdAt', 'visibility', 'schemaVersion'];
+          'createdAt', 'schemaVersion'];
         return created.keys().hasOnly(keys)
           && created.keys().hasAll(keys)
           && created.schemaVersion == 1
@@ -74,7 +73,6 @@ service cloud.firestore {
           && created.seats == 0
           && created.createdBy == request.auth.uid
           && created.createdAt == request.time
-          && created.visibility in ['unlisted', 'listed']
           && created.title is string
           && created.freeSquare is string
           && created.items is list
@@ -104,16 +102,15 @@ service cloud.firestore {
           && stored.status in ['running', 'ended'];
       }
 
-      // The title and visibility, and while Draft the Pools and Free Square too: later edits would reshuffle every Card.
+      // The title, and while Draft the Pools and Free Square too: later edits would reshuffle every Card.
       function isEdit() {
         let stored = resource.data;
         let updated = request.resource.data;
         let changed = updated.diff(stored).affectedKeys();
         return 'schemaVersion' in stored
-          && (changed.hasOnly(['title', 'visibility'])
-            || (stored.status == 'draft' && changed.hasOnly(['title', 'visibility', 'items', 'instantBingoItems', 'freeSquare'])))
+          && (changed.hasOnly(['title'])
+            || (stored.status == 'draft' && changed.hasOnly(['title', 'items', 'instantBingoItems', 'freeSquare'])))
           && updated.title is string
-          && updated.get('visibility', 'unlisted') in ['unlisted', 'listed']
           && updated.items is list
           && updated.instantBingoItems is list
           && updated.freeSquare is string;

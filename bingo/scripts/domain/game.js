@@ -4,8 +4,6 @@ import { SQUARE_COUNT } from "./card.js";
 // Archived Game is over for good and stays only to be looked back on.
 export const STATUS = { draft: "draft", running: "running", ended: "ended", archived: "archived" };
 
-// Only listed Games show in the Lobby. Unlisted ones are reached by their Game link.
-export const VISIBILITY = { unlisted: "unlisted", listed: "listed" };
 const MOVES = {
 	[STATUS.draft]: [STATUS.running],
 	[STATUS.running]: [STATUS.ended],

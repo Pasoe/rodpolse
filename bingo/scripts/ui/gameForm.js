@@ -1,10 +1,9 @@
 import { SQUARE_COUNT } from "../domain/card.js";
-import { VISIBILITY } from "../domain/game.js";
 import { element } from "./dom.js";
 
-// The fields of a Game a Boss sets up: title, Free Square, the Pools as one Item per line, and whether the Lobby lists
-// it. Create Game and the Boss page share it. lockPools() greys out the Pools and Free Square once the Game has left
-// Draft. onChange runs on every edit, so a page can tell an edited form from an untouched one.
+// The fields of a Game a Boss sets up: title, Free Square and the Pools as one Item per line. Create Game and the Boss
+// page share it. lockPools() greys out the Pools and Free Square once the Game has left Draft. onChange runs on every
+// edit, so a page can tell an edited form from an untouched one.
 export function createGameForm(onChange = () => {}) {
 	const fieldset = element("div", "game-form");
 	const title = field(fieldset, "Title", element("input"));
@@ -18,11 +17,6 @@ export function createGameForm(onChange = () => {}) {
 	instantBingoItems.rows = 4;
 	const instantBingoCount = element("p", "game-form-hint");
 	fieldset.append(instantBingoCount);
-	const listed = element("input");
-	listed.type = "checkbox";
-	const listedLabel = element("label", "game-form-check");
-	listedLabel.append(listed, " Listed in the Lobby, so anyone can find it");
-	fieldset.append(listedLabel);
 	const poolFields = [freeSquare, items, instantBingoItems];
 
 	const countItems = () => {
@@ -40,14 +34,13 @@ export function createGameForm(onChange = () => {}) {
 	return {
 		element: fieldset,
 
-		// { title, freeSquare, items, instantBingoItems, visibility }, with blank and repeated Items dropped.
+		// { title, freeSquare, items, instantBingoItems }, with blank and repeated Items dropped.
 		read() {
 			return {
 				title: title.value.trim(),
 				freeSquare: freeSquare.value.trim(),
 				items: linesOf(items.value),
-				instantBingoItems: linesOf(instantBingoItems.value),
-				visibility: listed.checked ? VISIBILITY.listed : VISIBILITY.unlisted
+				instantBingoItems: linesOf(instantBingoItems.value)
 			};
 		},
 
@@ -65,10 +58,15 @@ export function createGameForm(onChange = () => {}) {
 			if ("instantBingoItems" in game) {
 				instantBingoItems.value = game.instantBingoItems.join("\n");
 			}
-			if ("visibility" in game) {
-				listed.checked = game.visibility === VISIBILITY.listed;
-			}
 			countItems();
+		},
+
+		// Appends Items to a Pool, "items" or "instantBingoItems", skipping those already in it.
+		addItems(pool, added) {
+			const input = pool === "items" ? items : instantBingoItems;
+			input.value = linesOf([input.value, ...added].join("\n")).join("\n");
+			countItems();
+			onChange();
 		},
 
 		lockPools(isLocked) {

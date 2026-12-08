@@ -16,7 +16,7 @@ Made with the user. Change them only with the user.
 | Bosses unlock with passwords, no accounts. Firestore rules check them against hashes no client can read (phase 2) | The user's choice. Client-side checks can't stop anyone writing to Firestore from the dev tools. |
 | Every device signs in anonymously and silently (phase 2) | Gives each device a uid for the rules to check. |
 | Migrate the live Game in place (phase 1) | Keeps its Cards, Ticks and Scores. |
-| Any signed-in device creates Games, with no limit, and may make them Listed (phase 4) | The user's choice. Only the Big Boss created Games until phase 4. |
+| Any signed-in device creates Games, with no limit, and the Lobby shows every Game once Running | The user's choice. Only the Big Boss created Games until phase 4. Games could be unlisted until that was dropped, as unlisted never made a Game private: anyone with the link could read it. |
 | A Game's Bosses are shown by a short device ID and when they unlocked, with no names, and any Boss removes any other (phase 4) | The user's choice. Devices have no names, since there are no accounts. |
 | A Game's link is its invite; the team Password is gone (phase 2) | Auto-IDs are unguessable. |
 | A Player's Card publishes only from the device that Claimed it; a Boss Releases it to move it (phase 2) | Stops anyone overwriting someone else's Score. Release also Resets the Player, as the user chose. |
@@ -44,7 +44,7 @@ games/{gameId}                     the live Game keeps "christmas-2026-test-1"; 
   status: "draft" | "running" | "ended" | "archived"   phase 1
   round                                                phase 1
   seats                                                phase 1 (the next free Seat)
-  createdBy, createdAt, visibility: "unlisted" | "listed"     phase 3
+  createdBy, createdAt                                 phase 3 (older Games may hold an unused visibility)
 
 games/{gameId}/players/{initials}
   score, ticksToGo, instantBingo, reachedAt: { "1".."5": time }, resets, ticked[]   phase 0
@@ -65,9 +65,9 @@ bigBosses/{uid}                    { keyHash }         phase 2
 - **Join**: one transaction creates `players/{initials}` with `score: 0`, `seat` = the Game's `seats`, the Game's `round` and `joinedAt`, and counts `seats` up. Initials match `[a-z0-9-]+`. A Game can be Joined while Running or Ended. Unknown initials are asked to confirm before Joining, so a typo doesn't add a Player.
 - **Ticks** live only on the device, in localStorage under `bingo:<seed>|<initials>`, beside `:instant-bingo`, `:resets` and, from phase 1, `:round`. They are saved as Item texts. The published `ticked` list only feeds the Tick Counts.
 - **Status** moves `draft → running ⇄ ended → archived` (`domain/game.js`). Archive takes the place of delete, because Firestore keeps a deleted document's subcollections. A Draft or Archived Game can't be Joined, and its play page says so instead of showing a Card; an Archived Game's Leaderboard is final, like an Ended one's. The Boss page starts a Draft only if `poolsOf()` accepts its Pools.
-- **Create**: one batch writes the Game (auto-ID, random 128-bit hex `seed`, `status: "draft"`, `round: 0`, `seats: 0`, `createdBy`, `createdAt: serverTimestamp()`), its `secrets/boss` and the creator's `bosses/{uid}`, so the creator is its first Boss. Create Game can copy the Pools and Free Square from a Template or from a Game: those the device is a Boss of, or every Game for the Big Boss.
+- **Create**: one batch writes the Game (auto-ID, random 128-bit hex `seed`, `status: "draft"`, `round: 0`, `seats: 0`, `createdBy`, `createdAt: serverTimestamp()`), its `secrets/boss` and the creator's `bosses/{uid}`, so the creator is its first Boss. Create Game can copy the Pools and Free Square from a Template or from a Game: those the device is a Boss of, or every Game for the Big Boss. Its Item picker adds single Items to either Pool, from the Templates, those Games and the Lobby's Games.
 - **Templates**: `bingo/templates.json`, a list of `{ id, title, freeSquare, items, instantBingoItems }` in the repo, edited by hand. The first, Christmas speech, holds the live Game's Pools.
-- **Lobby**: the live Game first (`LIVE_GAME_ID`, as long as it can be Joined, since it has no `visibility` or `createdAt`), then the query `visibility == "listed"`, `status in ["running", "ended"]`, newest `createdAt` first. It needs a composite index on `games`: `visibility` ↑, `status` ↑, `createdAt` ↓. Without it the query fails, and the Lobby shows the error, whose console message holds a link that creates the index.
+- **Lobby**: the live Game first (`LIVE_GAME_ID`, as long as it can be Joined, since it has no `createdAt`), then the query `status in ["running", "ended"]`, newest `createdAt` first. It needs a composite index on `games`: `status` ↑, `createdAt` ↓. Without it the query fails, and the Lobby shows the error, whose console message holds a link that creates the index.
 - **My Games** (phase 4): below the Lobby's list, the Games this device is a Boss of, Drafts and Archived included, newest first, each linking to its Boss page, and Create Game. They come from the collection-group query on `bosses` with `uid ==` the device's uid, then a `get` of each Game. It needs a collection-group single-field index on `bosses.uid`, which Firestore doesn't make by default; until it exists the query fails, and My Games shows the error, whose console message holds a link that creates it.
 - **Bosses** (phase 4): the Boss page lists the Game's Bosses, oldest first, as `Device` and the first 6 characters of the uid, marked "this device" and "creator" (`createdBy`), with when they unlocked. Remove deletes their `bosses/{uid}`; they can unlock again with the Boss Password. A Boss page whose device is removed, by the rules refusing its read of `bosses` or by its own uid leaving the list, stops listening and says so. The Big Boss isn't in the list and isn't removed.
 - **Round**: "Reset game" is one write: `round + 1` and `status: "running"`.
@@ -96,7 +96,7 @@ Which fields each role may change:
 | a new Game | `canCreateGame()`: a Draft with `round` and `seats` 0, `createdBy` the creator's uid and `createdAt` the request time |
 | `createdBy`, `createdAt`, `seed`, `schemaVersion` | nobody after creation |
 | `items`, `instantBingoItems`, `freeSquare` | a Boss, only while Draft |
-| `status`, `round`, `title`, `visibility` | a Boss |
+| `status`, `round`, `title` | a Boss |
 | `seats` | anyone Joining: `+ 1` in the same transaction that creates their Player with `seat` = the old value |
 | `secrets/boss` | a Boss (changing the Boss Password), the Big Boss (setting the first one), or the creator in the batch that creates the Game: `exists()` sees the data from before the batch, so the creator isn't a Boss yet |
 | `bosses/{uid}` | created by that uid with the right `keyHash` (unlocking); deleted by a Boss (Remove) |
@@ -104,7 +104,7 @@ Which fields each role may change:
 | Player `uid` | set on Join or Claim, only to the writing device's own uid; only a Boss removes it (Release) |
 | Player Score fields | the claiming uid, while Running and in the current round; a Boss for Resets, Releases and test data |
 
-Reads: anyone may `get` a Game or read its Players. `list` queries on Games are allowed only for listed Games or the Big Boss, so unlisted Games can't be enumerated; a Boss reaches their Games by link. `secrets` are never readable. `bosses/{uid}` is readable by that uid and by the Game's Bosses, who may also list them; a collection-group `list` of `bosses` is allowed only for documents whose `uid` is the reader's (My Games). `bigBosses/{uid}` only by that uid.
+Reads: anyone may `get` a Game or read its Players. Anyone may `list` Games. `secrets` are never readable. `bosses/{uid}` is readable by that uid and by the Game's Bosses, who may also list them; a collection-group `list` of `bosses` is allowed only for documents whose `uid` is the reader's (My Games). `bigBosses/{uid}` only by that uid.
 
 Known limits, accepted for a team game:
 
@@ -112,7 +112,7 @@ Known limits, accepted for a team game:
 - The old Boss Password hash is public in git history, so the Big Boss Password must be a new one.
 - Anyone signed in can count `seats` up by one without creating a Player, which only skips a Seat: the Game's rule can't see the Player document's ID to check it.
 - A Player from before phase 2 is Claimed by whichever device opens their Card first.
-- Anyone signed in can create any number of Games and make them Listed, so the Lobby can be spammed; the Big Boss can Archive them.
+- Anyone signed in can create any number of Games, all shown in the Lobby, so it can be spammed; the Big Boss can Archive them.
 
 ## Routing
 

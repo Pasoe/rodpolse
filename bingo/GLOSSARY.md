@@ -25,12 +25,8 @@ A new Game that hasn't started. Its Bosses can still change its Item Pool, Insta
 A Game that is over for good. It leaves the Lobby, its Join page and Cards close, and it can't be resumed. Only an Ended Game can be Archived.
 _Avoid_: deleted
 
-**Listed**:
-A Game shown in the Lobby. Other Games are unlisted: reachable only through their Game link.
-_Avoid_: public
-
 **Lobby**:
-The start page, `/bingo/`, listing the Games anyone can Join: the live Christmas Game first, then every Listed Game that is Running or Ended, newest first. Below them, My Games and Create Game.
+The start page, `/bingo/`, listing the Games anyone can Join: the live Christmas Game first, then every Game that is Running or Ended, newest first. Below them, My Games and Create Game.
 _Avoid_: home, index
 
 **My Games**:

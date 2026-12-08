@@ -6,9 +6,8 @@ import { LIVE_GAME_ID, newGameUrl, playUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
 import { bossGameEntry } from "../ui/gameList.js";
 
-// The Lobby, /bingo/: the live Game first, then the listed Games that are Running or Ended, newest first, each linking
-// to its Join page. Unlisted Games are reached only by their Game link. Below them, My Games: the Games this device is
-// a Boss of, each linking to its Boss page, and Create Game.
+// The Lobby, /bingo/: the live Game first, then every Game that is Running or Ended, newest first, each linking to its
+// Join page. Below them, My Games: the Games this device is a Boss of, each linking to its Boss page, and Create Game.
 export async function initLobby() {
 	document.title = "Bingo";
 	document.body.classList.add("entry");

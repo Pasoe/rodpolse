@@ -15,6 +15,7 @@ Bingo for team parties. Squares hold things that might happen at the party, not 
 | 2. Permissions | Done | [phases/2-permissions.md](phases/2-permissions.md) |
 | 3. Multiple Games | Done | [phases/3-multiple-games.md](phases/3-multiple-games.md) |
 | 4. Open to everyone | Done | [phases/4-open-to-everyone.md](phases/4-open-to-everyone.md) |
+| 5. Skins | Next | [phases/5-skins.md](phases/5-skins.md) |
 
 Later, unplanned: syncing Ticks across devices, configurable Card size and Milestones, real deletion of Games, real accounts beside passwords, a per-Game join password.
 

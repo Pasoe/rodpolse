@@ -782,9 +782,53 @@ summary.leaderboard-title {
 	opacity: 0.75;
 }
 
-.game-form .game-form-check {
+.item-picker {
+	margin-top: 6px;
+	padding: 10px 12px;
+	border: 2px solid var(--paper-edge);
+	border-radius: 8px;
+}
+
+.item-picker summary {
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.item-picker[open] {
 	display: flex;
-	align-items: center;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.item-picker[open] summary {
+	margin-bottom: 4px;
+}
+
+.item-picker-list {
+	max-height: 18em;
+	margin: 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.item-picker-list label {
+	display: block;
+	margin-top: 0;
+	padding: 4px 0;
+	font-weight: normal;
+	cursor: pointer;
+}
+
+.item-picker-from {
+	margin-left: 8px;
+	font-size: 0.8rem;
+	opacity: 0.6;
+}
+
+.item-picker-actions {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
 	gap: 8px;
 }
 

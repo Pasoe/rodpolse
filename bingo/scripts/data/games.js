@@ -1,10 +1,10 @@
-import { STATUS, VISIBILITY } from "../domain/game.js";
+import { STATUS } from "../domain/game.js";
 import { bossKeyHash } from "./bosses.js";
 import { connectFirestore } from "./firebase.js";
 import { toGame } from "./gameStore.js";
 
 // Games as a collection: creating them and listing them. data/gameStore.js says how one Game is stored.
-// Listed Games are handed out as { id, game }, with game as from connectGame().loadGame().
+// Games are handed out as { id, game }, with game as from connectGame().loadGame().
 export async function connectGames() {
 	const { firestore, db, uid } = await connectFirestore();
 	const games = firestore.collection(db, "games");
@@ -12,17 +12,15 @@ export async function connectGames() {
 		.map((snapshot) => ({ id: snapshot.id, game: toGame(snapshot.data({ serverTimestamps: "estimate" })) }));
 
 	return {
-		// The Lobby's Games: listed, Running or Ended, newest first. Firestore needs a composite index on visibility,
-		// status and createdAt for this query; until it has one, the query fails with a link that creates it.
+		// The Lobby's Games: Running or Ended, newest first. Firestore needs a composite index on status and createdAt
+		// for this query; until it has one, the query fails with a link that creates it.
 		listLobby() {
 			return listOf(firestore.query(games,
-				firestore.where("visibility", "==", VISIBILITY.listed),
 				firestore.where("status", "in", [STATUS.running, STATUS.ended]),
 				firestore.orderBy("createdAt", "desc")));
 		},
 
-		// Every Game, Archived included, newest first, and those from before phase 3 (without createdAt) last. Only the
-		// Big Boss may list unlisted Games.
+		// Every Game, Archived included, newest first, and those from before phase 3 (without createdAt) last.
 		async listAll() {
 			return newestFirst(await listOf(games));
 		},
@@ -41,7 +39,7 @@ export async function connectGames() {
 		},
 
 		// Creates a Draft Game with a new ID and seed, sets its Boss Password, and makes this device its Boss, all in
-		// one batch. fields holds { title, freeSquare, items, instantBingoItems, visibility }. Resolves to the new ID.
+		// one batch. fields holds { title, freeSquare, items, instantBingoItems }. Resolves to the new ID.
 		async createGame(fields, bossPassword) {
 			const gameDoc = firestore.doc(games);
 			const keyHash = await bossKeyHash(gameDoc.id, bossPassword);
