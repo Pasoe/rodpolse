@@ -1,53 +1,164 @@
 rules_version = '2';
 
 // Paste into Firebase console > Firestore Database > Rules, then Publish.
-// The bingo Leaderboard (bingo/scripts/data/gameStore.js): anyone can read, and writes are only checked for shape.
-// The Boss page Resets a Player by writing score 0, clearing their Ticked Items and counting up resets, and ends or
-// resumes the game through the game document. While the game has ended only Resets can change a Player. The Boss
-// Password is only checked in the browser, so these rules can't tell the Boss apart from anyone else.
+// The bingo Games (bingo/scripts/data/gameStore.js says what is stored): anyone can read, and writes are only checked
+// for shape, with a clause for each kind of write the pages make. The Boss Password is only checked in the browser, so
+// these rules can't tell the Boss apart from anyone else.
+// get(), getAfter() and exists() are limited to 10 calls per write and 20 per batch or transaction, and every write
+// counts its own calls, even of a document another write in the batch fetched. So each clause checks the request's own
+// data before fetching the Game, and each Player write in the Migrate batch fetches it once.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function gamePath(game) {
+      return /databases/$(database)/documents/games/$(game);
+    }
+
     match /games/{game} {
       allow read: if true;
-      allow create, update: if request.resource.data.keys().hasOnly(['ended'])
-        && request.resource.data.ended is bool;
+      allow create: if isMigrate();
+      allow update: if isMigrate() || isStatusChange() || isResetGame() || isSeatTaken();
+
+      // Migrate, from the Boss page: the Game's definition, its Status from the ended flag it replaces, Round 0, seats
+      // counting the Roster, and schemaVersion 1, while it has no schemaVersion.
+      function isMigrate() {
+        let data = request.resource.data;
+        let wasEnded = resource != null && resource.data.get('ended', false) == true;
+        return (resource == null || !('schemaVersion' in resource.data))
+          && data.keys().hasOnly(['title', 'freeSquare', 'items', 'instantBingoItems', 'seed', 'status', 'round', 'seats', 'schemaVersion'])
+          && data.schemaVersion == 1
+          && data.title is string
+          && data.freeSquare is string
+          && data.items is list
+          && data.instantBingoItems is list
+          && data.seed is string
+          && data.status == (wasEnded ? 'ended' : 'running')
+          && data.round == 0
+          && data.seats is int
+          && data.seats >= 0;
+      }
+
+      // End and Resume. Phase 3 adds Draft and Archived.
+      function isStatusChange() {
+        let stored = resource.data;
+        let updated = request.resource.data;
+        return 'schemaVersion' in stored
+          && updated.diff(stored).affectedKeys().hasOnly(['status'])
+          && ((stored.status == 'running' && updated.status == 'ended')
+            || (stored.status == 'ended' && updated.status == 'running'));
+      }
+
+      // Reset game: the next Round, and Running again.
+      function isResetGame() {
+        let stored = resource.data;
+        let updated = request.resource.data;
+        return 'schemaVersion' in stored
+          && updated.diff(stored).affectedKeys().hasOnly(['round', 'status'])
+          && updated.round == stored.round + 1
+          && updated.status == 'running'
+          && stored.status in ['running', 'ended'];
+      }
+
+      // Join takes the next free Seat. The new Player's clause checks that both happen in one transaction.
+      function isSeatTaken() {
+        let stored = resource.data;
+        let updated = request.resource.data;
+        return 'schemaVersion' in stored
+          && updated.diff(stored).affectedKeys().hasOnly(['seats'])
+          && updated.seats == stored.seats + 1;
+      }
     }
 
     match /games/{game}/players/{player} {
       allow read: if true;
-      // isReset() goes first so a Reset skips the game lookup, keeping a whole-game Reset within the access call limit.
-      allow create, update: if player.matches('[a-z0-9-]+')
-        && request.resource.data.keys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'resets', 'ticked'])
-        && request.resource.data.score is int
-        && request.resource.data.score >= 0
-        && request.resource.data.score <= 5
-        && (!('ticksToGo' in request.resource.data)
-          || request.resource.data.ticksToGo == null
-          || (request.resource.data.ticksToGo is int
-            && request.resource.data.ticksToGo >= 0
-            && request.resource.data.ticksToGo <= 24))
-        && (!('instantBingo' in request.resource.data) || request.resource.data.instantBingo is bool)
-        && (!('reachedAt' in request.resource.data)
-          || request.resource.data.reachedAt.keys().hasOnly(['1', '2', '3', '4', '5']))
-        && (!('resets' in request.resource.data)
-          || (request.resource.data.resets is int && request.resource.data.resets >= 0))
-        && (!('ticked' in request.resource.data)
-          || (request.resource.data.ticked is list && request.resource.data.ticked.size() <= 24))
-        && (isReset() || !isEnded(game));
-    }
+      allow create: if player.matches('[a-z0-9-]+') && isPlayer() && (isMigratePlayer() || isJoin());
+      allow update: if isPlayer() && (isReset() || isMigratePlayer() || isScore());
 
-    // A Reset by the Boss: Score back to 0 without reachedAt, the Instant Bingo or Ticked Items, and resets counted up by one.
-    function isReset() {
-      return request.resource.data.score == 0
-        && !('reachedAt' in request.resource.data)
-        && !('instantBingo' in request.resource.data)
-        && !('ticked' in request.resource.data)
-        && request.resource.data.get('resets', 0) == (resource == null ? 0 : resource.data.get('resets', 0)) + 1;
-    }
+      // Every field a Player can hold, and their types.
+      function isPlayer() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['seat', 'round', 'joinedAt', 'score', 'ticksToGo', 'instantBingo', 'reachedAt', 'resets', 'ticked', 'publishedAt'])
+          && data.score is int
+          && data.score >= 0
+          && data.score <= 5
+          && (!('ticksToGo' in data)
+            || data.ticksToGo == null
+            || (data.ticksToGo is int && data.ticksToGo >= 0 && data.ticksToGo <= 24))
+          && (!('instantBingo' in data) || data.instantBingo is bool)
+          && (!('reachedAt' in data) || data.reachedAt.keys().hasOnly(['1', '2', '3', '4', '5']))
+          && (!('resets' in data) || (data.resets is int && data.resets >= 0))
+          && (!('ticked' in data) || (data.ticked is list && data.ticked.size() <= 24))
+          && (!('seat' in data) || (data.seat is int && data.seat >= 0))
+          && (!('round' in data) || (data.round is int && data.round >= 0));
+      }
 
-    function isEnded(game) {
-      let gamePath = /databases/$(database)/documents/games/$(game);
-      return exists(gamePath) && get(gamePath).data.get('ended', false) == true;
+      // Reset of one Player by the Boss: Score back to 0 without the rest of the Score, and resets counted up by one.
+      // Allowed while the Game has Ended too.
+      function isReset() {
+        let data = request.resource.data;
+        return data.diff(resource.data).affectedKeys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'resets'])
+          && data.score == 0
+          && !('reachedAt' in data)
+          && !('instantBingo' in data)
+          && !('ticked' in data)
+          && data.get('resets', 0) == resource.data.get('resets', 0) + 1;
+      }
+
+      // Score, from a Card or the Boss's test data: only while the Game is Running, in its current Round, and stamped
+      // with the server time. Stale code never sends publishedAt or round; the time check stops its merge writes, which
+      // would otherwise keep the publishedAt and the new round already stored.
+      function isScore() {
+        let data = request.resource.data;
+        return data.get('publishedAt', null) == request.time
+          && data.diff(resource.data).affectedKeys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'round', 'publishedAt'])
+          && isRunningInRound(data.get('round', null));
+      }
+
+      function isRunningInRound(scoreRound) {
+        let stored = get(gamePath(game)).data;
+        return stored.get('status', null) == 'running' && scoreRound == stored.get('round', null);
+      }
+
+      // Join: a new Player with a Score of 0, in the Game's next free Seat and current Round, in the transaction that
+      // counts the Game's seats up.
+      function isJoin() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['score', 'seat', 'round', 'joinedAt'])
+          && data.score == 0
+          && data.get('joinedAt', null) == request.time
+          && isNextSeat(data.get('seat', null), data.get('round', null));
+      }
+
+      function isNextSeat(seat, joinRound) {
+        let stored = get(gamePath(game)).data;
+        return stored.get('status', null) in ['running', 'ended']
+          && seat == stored.seats
+          && joinRound == stored.round
+          && getAfter(gamePath(game)).data.seats == seat + 1;
+      }
+
+      // Migrate's Player writes, in the batch that Migrates the Game: a Seat and Round 0 added to a Player, leaving
+      // every other field, the Score included, as it is even while the Game has Ended; or a new Player with a Score of 0.
+      function isMigratePlayer() {
+        let data = request.resource.data;
+        return data.get('round', null) == 0
+          && data.get('seat', null) is int
+          && (resource == null ? isNewMigratedPlayer(data) : isSeatAdded(data))
+          && getAfter(gamePath(game)).data.get('schemaVersion', null) == 1;
+      }
+
+      // Only Join and Migrate give a Player a Seat, so a Player without one is from before Migrate. This costs no
+      // access call, keeping the Migrate batch at one call per Player.
+      function isSeatAdded(data) {
+        return !('seat' in resource.data)
+          && !('round' in resource.data)
+          && data.diff(resource.data).affectedKeys().hasOnly(['seat', 'round']);
+      }
+
+      function isNewMigratedPlayer(data) {
+        return data.keys().hasOnly(['score', 'seat', 'round'])
+          && data.score == 0
+          && (!exists(gamePath(game)) || !('schemaVersion' in get(gamePath(game)).data));
+      }
     }
   }
 }

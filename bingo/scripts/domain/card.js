@@ -1,5 +1,4 @@
 import { mulberry32, shuffle, xmur3 } from "../util/random.js";
-import { normalizeInitials } from "./roster.js";
 
 const SIZE = 5;
 export const SQUARE_COUNT = SIZE * SIZE;
@@ -26,12 +25,12 @@ export function tickedItemsOf(squares, ticked) {
 	return squares.filter((item, index) => item !== null && ticked.has(index));
 }
 
-// Deals the Instant Bingo Pool round the Roster like a deck of cards, shuffled once for the whole game, so every Item
-// is used before any is used twice. Players are dealt in Roster order: adding Players at the end changes nothing, but
-// removing or reordering Players changes the Items of the Players after them.
-export function dealInstantBingo(instantBingoPool, roster, player, salt) {
-	const deck = shuffle(instantBingoPool, mulberry32(xmur3(`${salt}|instant-bingo`)()));
-	return deck[roster.map(normalizeInitials).indexOf(player) % deck.length];
+// Deals the Instant Bingo Pool round the Players like a deck of cards, shuffled once for the whole Game, so every Item
+// is used before any is used twice. Each Player gets the Item at their Seat. Seats are never given back or reused, so
+// a Player Joining changes nobody else's Item.
+export function dealInstantBingo(instantBingoPool, seat, seed) {
+	const deck = shuffle(instantBingoPool, mulberry32(xmur3(`${seed}|instant-bingo`)()));
+	return deck[seat % deck.length];
 }
 
 // points holds whether each Point is held: one per Milestone, then the Instant Bingo. tickedItems are published for

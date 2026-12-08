@@ -23,7 +23,7 @@ Run the server attached while you test it yourself. Run it detached only when th
 
 `bingo/_dev/fake-firebase/` fakes the slice of the Firebase SDK that bingo calls, with Firestore's write semantics (`merge: true` merges nested maps key by key; `mergeFields` replaces whole fields). Its data lives in localStorage under `fake-firestore`, so each browser origin is its own database, data survives reloads, and writes reach the other tabs of the same origin.
 
-- It implements only what bingo calls today. When the code starts calling another SDK function (`getDoc`, `runTransaction`, `query`, `firebase-auth.js`, ...), add it to the fake, matching the real SDK's behaviour.
+- It implements only what bingo calls today. When the code starts calling another SDK function (`query`, `firebase-auth.js`, ...), add it to the fake, matching the real SDK's behaviour.
 - It ignores `firestore.rules`. Phase 2 sets up rule testing.
 - Start over with `localStorage.removeItem("fake-firestore")`, which keeps the unlocked Passwords, or by clearing the site data.
 

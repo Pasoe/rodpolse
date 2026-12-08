@@ -5,7 +5,8 @@ import { normalizeInitials } from "./roster.js";
 const MAX_SHOWN_TICKS_TO_GO = { line: 2, fullCard: 5 };
 
 // Highest Score first; equal Scores rank by who reached them first. Players with the same Score and time share a rank.
-// players maps initials to the Player data that Cards publish.
+// players maps initials to the Player data that Cards publish; Players of the roster missing from it rank with no
+// Score.
 export function rankPlayers(roster, players) {
 	const standings = roster.map(normalizeInitials).map((initials) => {
 		const data = players.get(initials);
@@ -29,7 +30,8 @@ export function rankPlayers(roster, players) {
 	return standings;
 }
 
-// How many Players have Ticked each Item, by Item text. Every Player on the Roster counts, the Card's own Player too.
+// How many Players have Ticked each Item, by Item text. Every Player of the roster found in players counts, the
+// Card's own Player too.
 export function countTicks(roster, players) {
 	const counts = new Map();
 	for (const initials of roster.map(normalizeInitials)) {

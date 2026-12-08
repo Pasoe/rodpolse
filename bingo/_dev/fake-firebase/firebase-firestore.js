@@ -62,6 +62,26 @@ function apply(store, ref, data, options = {}) {
 	store[ref.path] = next;
 }
 
+// update() fails on a missing document and replaces each field whole, maps included, as Firestore does.
+function applyUpdate(store, ref, data) {
+	if (!(ref.path in store)) {
+		throw new Error(`No document to update: ${ref.path}`);
+	}
+	const next = { ...store[ref.path] };
+	for (const [key, value] of Object.entries(data)) {
+		if (value === DELETE) {
+			delete next[key];
+		} else {
+			next[key] = isMap(value) && !value.sentinel ? deepMerge({}, value) : resolve(value, next[key]);
+		}
+	}
+	store[ref.path] = next;
+}
+
+function snapshotOf(store, ref) {
+	return { id: ref.id, exists: () => ref.path in store, data: () => store[ref.path] && clone(store[ref.path]) };
+}
+
 function clone(value) {
 	if (value instanceof Timestamp) {
 		return new Timestamp(value.ms);
@@ -108,7 +128,7 @@ export function onSnapshot(ref, next, error) {
 		try {
 			const store = load();
 			if (ref.type === "doc") {
-				next({ id: ref.id, exists: () => ref.path in store, data: () => store[ref.path] && clone(store[ref.path]) });
+				next(snapshotOf(store, ref));
 				return;
 			}
 			const prefix = `${ref.path}/`;
@@ -126,6 +146,10 @@ export function onSnapshot(ref, next, error) {
 	return () => listeners.delete(emit);
 }
 
+export async function getDoc(ref) {
+	return snapshotOf(load(), ref);
+}
+
 export async function setDoc(ref, data, options) {
 	const store = load();
 	apply(store, ref, data, options);
@@ -133,17 +157,37 @@ export async function setDoc(ref, data, options) {
 	notify();
 }
 
-export function writeBatch() {
+// Writes are collected and applied together, so a failing one leaves the data untouched.
+function collectWrites(writer) {
 	const writes = [];
-	return {
-		set(ref, data, options) {
-			writes.push([ref, data, options]);
-		},
-		async commit() {
-			const store = load();
-			writes.forEach(([ref, data, options]) => apply(store, ref, data, options));
-			save(store);
-			notify();
-		}
+	writer.set = (ref, data, options) => {
+		writes.push((store) => apply(store, ref, data, options));
+		return writer;
 	};
+	writer.update = (ref, data) => {
+		writes.push((store) => applyUpdate(store, ref, data));
+		return writer;
+	};
+	return () => {
+		const store = load();
+		writes.forEach((write) => write(store));
+		save(store);
+		notify();
+	};
+}
+
+export function writeBatch() {
+	const batch = {};
+	const commit = collectWrites(batch);
+	batch.commit = async () => commit();
+	return batch;
+}
+
+// Runs once: no other client can change the data between the transaction's reads and its writes here.
+export async function runTransaction(db, updateFunction) {
+	const transaction = { get: async (ref) => snapshotOf(load(), ref) };
+	const commit = collectWrites(transaction);
+	const result = await updateFunction(transaction);
+	commit();
+	return result;
 }

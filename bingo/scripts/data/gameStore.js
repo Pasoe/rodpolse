@@ -1,20 +1,40 @@
 import { MAX_SCORE } from "../domain/card.js";
+import { STATUS, canJoin } from "../domain/game.js";
 import { connectFirestore } from "./firebase.js";
 
-// The only code that knows how a game is stored in Firestore. The game document games/<gameId> holds { ended }, true
-// while the Boss has ended the game. Each Player has a document games/<gameId>/players/<initials> holding
-// { score, ticksToGo, instantBingo, reachedAt: { "1": time, ... }, resets, ticked }, with whether the Instant Bingo is
-// Ticked, the server time each Score was reached, how many times the Boss has Reset the Player and the Ticked Squares'
-// Items, for the Tick Counts. Players are handed out as plain objects, with each reachedAt time in milliseconds.
+// The only code that knows how a Game is stored in Firestore.
+//
+// The Game document games/<gameId> holds { title, freeSquare, items, instantBingoItems, seed, status, round, seats,
+// schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from, the Game Status, the current
+// Round and the next free Seat. A Game without schemaVersion is from before phase 1 and holds only { ended } until the
+// Boss Migrates it.
+//
+// Each Player has a document games/<gameId>/players/<initials> holding { seat, round, joinedAt, score, ticksToGo,
+// instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt }: their Seat, the Round their Score belongs
+// to, when they Joined, whether the Instant Bingo is Ticked, the server time each Score was reached, how many times the
+// Boss has Reset the Player, the Ticked Squares' Items for the Tick Counts, and when their Score was last published.
+//
+// Games and Players are handed out as plain objects, with times in milliseconds.
 export async function connectGame(gameId) {
 	const { firestore, db } = await connectFirestore();
 	const gameDoc = firestore.doc(db, "games", gameId);
 	const players = firestore.collection(gameDoc, "players");
 
 	return {
-		// Calls onChange with { isEnded } now and whenever the game changes.
+		// The Game, or null if there is none with this ID.
+		async loadGame() {
+			return toGame((await firestore.getDoc(gameDoc)).data());
+		},
+
+		// The Player with these initials, or null if there is none.
+		async loadPlayer(initials) {
+			const snapshot = await firestore.getDoc(firestore.doc(players, initials));
+			return snapshot.exists() ? toPlayer(snapshot.data({ serverTimestamps: "estimate" })) : null;
+		},
+
+		// Calls onChange with the Game, or null if there is none, now and whenever it changes.
 		watchGame(onChange, onError) {
-			return firestore.onSnapshot(gameDoc, (snapshot) => onChange({ isEnded: snapshot.data()?.ended === true }), onError);
+			return firestore.onSnapshot(gameDoc, (snapshot) => onChange(toGame(snapshot.data())), onError);
 		},
 
 		// Calls onChange with a Map from initials to Player now and whenever a Player changes.
@@ -24,29 +44,61 @@ export async function connectGame(gameId) {
 			}, onError);
 		},
 
-		// Returns a function that publishes a Player's evaluate() result, starting from their stored Player data.
-		// It writes only what changed since the last write, so a Score's reachedAt time stays the moment it was first reached.
-		createScorePublisher(player, data, onError) {
+		// Adds a Player in the next free Seat and the current Round. Resolves to false if the initials were taken
+		// meanwhile, which leaves that Player as it is.
+		join(initials) {
+			const playerDoc = firestore.doc(players, initials);
+			return firestore.runTransaction(db, async (transaction) => {
+				const gameSnapshot = await transaction.get(gameDoc);
+				const playerSnapshot = await transaction.get(playerDoc);
+				if (playerSnapshot.exists()) {
+					return false;
+				}
+				const game = toGame(gameSnapshot.data());
+				if (!game?.isMigrated || !canJoin(game.status)) {
+					throw new Error("This Game can't be joined.");
+				}
+				transaction.set(playerDoc, { score: 0, seat: game.seats, round: game.round, joinedAt: firestore.serverTimestamp() });
+				transaction.update(gameDoc, { seats: game.seats + 1 });
+				return true;
+			});
+		},
+
+		// Returns a function that publishes a Player's evaluate() result in the given Round, starting from their stored
+		// Player data. It writes only what changed since the last write, so a Score's reachedAt time stays the moment it
+		// was first reached. A Player stored in another Round starts afresh: the first write replaces the whole Score,
+		// without the old reachedAt times.
+		createScorePublisher(player, data, round, onError) {
 			const playerDoc = firestore.doc(players, player);
-			let published = { score: data?.score ?? 0, ticksToGo: data?.ticksToGo, instantBingo: data?.instantBingo ?? false, ticked: data?.ticked ?? [] };
-			const reached = new Set(Object.keys(data?.reachedAt ?? {}).map(Number));
+			const isSameRound = data?.round === round;
+			let published = isSameRound
+				? { score: data.score ?? 0, ticksToGo: data.ticksToGo, instantBingo: data.instantBingo ?? false, ticked: data.ticked ?? [] }
+				: null;
+			const storedReached = Object.keys(data?.reachedAt ?? {}).map(Number);
+			const reached = new Set(isSameRound ? storedReached : []);
+			let stale = new Set(isSameRound ? [] : storedReached);
 			return ({ score, ticksToGo, isInstantBingo, tickedItems }) => {
 				const reachedAt = {};
 				for (let points = 1; points <= MAX_SCORE; points++) {
 					if (points <= score && !reached.has(points)) {
 						reached.add(points);
 						reachedAt[points] = firestore.serverTimestamp();
-					} else if (points > score && reached.delete(points)) {
+					} else if (points > score && (reached.delete(points) || stale.has(points))) {
 						reachedAt[points] = firestore.deleteField();
 					}
 				}
+				stale = new Set();
 				const latest = { score, ticksToGo, instantBingo: isInstantBingo, ticked: tickedItems };
 				const hasReachedAt = Object.keys(reachedAt).length > 0;
-				if (Object.keys(latest).every((key) => JSON.stringify(latest[key]) === JSON.stringify(published[key])) && !hasReachedAt) {
+				if (published && !hasReachedAt && Object.keys(latest).every((key) => JSON.stringify(latest[key]) === JSON.stringify(published[key]))) {
 					return;
 				}
 				published = latest;
-				firestore.setDoc(playerDoc, hasReachedAt ? { ...latest, reachedAt } : latest, { merge: true }).catch(onError);
+				const write = { ...latest, round, publishedAt: firestore.serverTimestamp() };
+				if (hasReachedAt) {
+					write.reachedAt = reachedAt;
+				}
+				firestore.setDoc(playerDoc, write, { merge: true }).catch(onError);
 			};
 		},
 
@@ -54,8 +106,12 @@ export async function connectGame(gameId) {
 		batch() {
 			const batch = firestore.writeBatch(db);
 			return {
-				setEnded(isEnded) {
-					batch.set(gameDoc, { ended: isEnded }, { merge: true });
+				setStatus(status) {
+					batch.update(gameDoc, { status });
+				},
+				// The next Round, which every Card and the Leaderboard take as a Reset of every Player, and Running again.
+				resetGame() {
+					batch.update(gameDoc, { round: firestore.increment(1), status: STATUS.running });
 				},
 				// Score back to 0 without the rest of the Score, and resets counted up by one.
 				resetPlayer(player) {
@@ -68,9 +124,9 @@ export async function connectGame(gameId) {
 						resets: firestore.increment(1)
 					}, { merge: true });
 				},
-				// Replaces what a Card publishes, reachedAt and ticked included, but keeps resets. reachedAt times are in
-				// milliseconds.
-				setTestScore(player, { score, ticksToGo, instantBingo, reachedAt, ticked }) {
+				// Replaces what a Card publishes in the given Round, reachedAt and ticked included, but keeps resets.
+				// reachedAt times are in milliseconds.
+				setTestScore(player, { score, ticksToGo, instantBingo, reachedAt, ticked }, round) {
 					const reachedAtTimes = {};
 					for (const [points, time] of Object.entries(reachedAt)) {
 						reachedAtTimes[points] = firestore.Timestamp.fromMillis(time);
@@ -80,8 +136,35 @@ export async function connectGame(gameId) {
 						ticksToGo,
 						instantBingo,
 						reachedAt: reachedAtTimes,
-						ticked
-					}, { mergeFields: ["score", "ticksToGo", "instantBingo", "reachedAt", "ticked"] });
+						ticked,
+						round,
+						publishedAt: firestore.serverTimestamp()
+					}, { mergeFields: ["score", "ticksToGo", "instantBingo", "reachedAt", "ticked", "round", "publishedAt"] });
+				},
+				// Phase 1's one-off Migrate of a Game from before phase 1: its definition, Round 0 and a Seat for each
+				// Player of the roster, in order. Every other Player field is kept; a Player without a document gets one
+				// with a Score of 0. existing holds the initials of the Players that have a document.
+				migrate({ title, freeSquare, items, instantBingoItems, seed, status }, roster, existing) {
+					batch.set(gameDoc, {
+						title,
+						freeSquare,
+						items,
+						instantBingoItems,
+						seed,
+						status,
+						round: 0,
+						seats: roster.length,
+						schemaVersion: 1,
+						ended: firestore.deleteField()
+					}, { merge: true });
+					roster.forEach((player, seat) => {
+						const playerDoc = firestore.doc(players, player);
+						if (existing.has(player)) {
+							batch.set(playerDoc, { seat, round: 0 }, { merge: true });
+						} else {
+							batch.set(playerDoc, { score: 0, seat, round: 0 });
+						}
+					});
 				},
 				commit: () => batch.commit()
 			};
@@ -89,13 +172,39 @@ export async function connectGame(gameId) {
 	};
 }
 
+function toGame(data) {
+	if (!data) {
+		return null;
+	}
+	return {
+		isMigrated: data.schemaVersion !== undefined,
+		title: data.title ?? "",
+		freeSquare: data.freeSquare ?? "",
+		items: data.items ?? [],
+		instantBingoItems: data.instantBingoItems ?? [],
+		seed: data.seed ?? "",
+		status: data.status ?? (data.ended === true ? STATUS.ended : STATUS.running),
+		round: data.round ?? 0,
+		seats: data.seats ?? 0
+	};
+}
+
 function toPlayer(data) {
-	if (!data.reachedAt) {
-		return data;
+	const player = { ...data };
+	if (data.reachedAt) {
+		player.reachedAt = {};
+		for (const [points, time] of Object.entries(data.reachedAt)) {
+			player.reachedAt[points] = toMillis(time);
+		}
 	}
-	const reachedAt = {};
-	for (const [points, time] of Object.entries(data.reachedAt)) {
-		reachedAt[points] = typeof time?.toMillis === "function" ? time.toMillis() : null;
+	for (const key of ["joinedAt", "publishedAt"]) {
+		if (key in data) {
+			player[key] = toMillis(data[key]);
+		}
 	}
-	return { ...data, reachedAt };
+	return player;
+}
+
+function toMillis(time) {
+	return typeof time?.toMillis === "function" ? time.toMillis() : null;
 }

@@ -1,15 +1,17 @@
-import { connectGame } from "../data/gameStore.js";
+import { STATUS } from "../domain/game.js";
 import { countTicks, progressText, rankPlayers } from "../domain/leaderboard.js";
+import { inRound, rosterOf } from "../domain/roster.js";
 import { element } from "./dom.js";
 import { renderStandings } from "./standings.js";
 
-// Ranks every Player live (see data/gameStore.js for what is stored). Each device keeps its own Ticks; the published
-// Items are only counted.
-// While the game has ended the Leaderboard is final: Cards can still be Ticked, but nothing is published.
-// On a Card page, own holds the Player, a callback for their standing, one for the Tick Counts, and onResets, which
-// gets their resets count and returns the Card's new evaluate() result if it had to clear the Card.
+// Ranks the Players live by their Scores in the Game's current Round (see data/gameStore.js for what is stored). Each
+// device keeps its own Ticks; the published Items are only counted.
+// While the Game has Ended the Leaderboard is final: Cards can still be Ticked, but nothing is published.
+// store comes from connectGame(). On a Card page, own holds the Player, a callback for their standing, one for the
+// Tick Counts, and syncCard, which gets the Game's Round and the Player's resets and returns the Card's new evaluate()
+// result if it had to clear the Card.
 // Returns a function that publishes the Player's latest evaluate() result.
-export function showLeaderboard(container, gameId, roster, own) {
+export function showLeaderboard(container, store, own) {
 	const player = own?.player;
 	const title = container.querySelector(".leaderboard-title").firstChild;
 	const endedNote = element("p", "ended-note", "The game has ended, so the Leaderboard no longer changes.");
@@ -27,50 +29,58 @@ export function showLeaderboard(container, gameId, roster, own) {
 		list.hidden = true;
 	};
 
-	connectGame(gameId).then((store) => {
-		// Nothing is shown or published until both the game and the Players have loaded.
-		let isEnded = null;
-		let players = null;
-		const update = () => {
-			if (isEnded === null || players === null) {
-				return;
+	// Nothing is shown or published until both the Game and the Players have loaded.
+	let game = null;
+	let players = null;
+	const update = () => {
+		if (game === null || players === null) {
+			return;
+		}
+		const roster = rosterOf(players);
+		const current = inRound(players, game.round);
+		const standings = rankPlayers(roster, current);
+		const shown = standings.filter((standing) => standing.score > 0 || progressText(standing));
+		const isEnded = game.status === STATUS.ended;
+		renderStandings(list, shown, player);
+		title.textContent = isEnded ? "Final Leaderboard" : "Leaderboard";
+		endedNote.hidden = !isEnded;
+		status.textContent = "NO BINGO FOR ANYONE!";
+		status.hidden = shown.length > 0;
+		list.hidden = shown.length === 0;
+		if (own) {
+			const data = players.get(player);
+			own.onStanding(standings.find((standing) => standing.initials === player));
+			own.onTickCounts(countTicks(roster, current));
+			const cleared = own.syncCard({ round: game.round, resets: data?.resets ?? 0 });
+			if (cleared) {
+				latest = cleared;
 			}
-			const standings = rankPlayers(roster, players);
-			const shown = standings.filter((standing) => standing.score > 0 || progressText(standing));
-			renderStandings(list, shown, player);
-			title.textContent = isEnded ? "Final Leaderboard" : "Leaderboard";
-			endedNote.hidden = !isEnded;
-			status.textContent = "NO BINGO FOR ANYONE!";
-			status.hidden = shown.length > 0;
-			list.hidden = shown.length === 0;
-			if (own) {
-				const data = players.get(player);
-				own.onStanding(standings.find((standing) => standing.initials === player));
-				own.onTickCounts(countTicks(roster, players));
-				const cleared = own.onResets(data?.resets ?? 0);
-				if (cleared) {
-					latest = cleared;
-				}
-				// Publishing starts over from the document after a Reset or when the game resumes, so an old Score isn't
-				// published again and Ticks made while the game had ended are published on resume.
-				if (cleared || isEnded) {
-					publish = null;
-				}
-				if (!publish && !isEnded) {
-					publish = store.createScorePublisher(player, data, fail);
+			// Publishing starts over from the stored Player after a Reset or a new Round, and when the Game resumes, so
+			// an old Score isn't published again and Ticks made while the Game had ended are published on resume.
+			const isRunning = game.status === STATUS.running;
+			if (cleared || !isRunning) {
+				publish = null;
+			}
+			if (!publish && isRunning) {
+				publish = store.createScorePublisher(player, data, game.round, fail);
+				if (latest) {
 					publish(latest);
 				}
 			}
-		};
-		store.watchGame((game) => {
-			isEnded = game.isEnded;
-			update();
-		}, fail);
-		store.watchPlayers((latestPlayers) => {
-			players = latestPlayers;
-			update();
-		}, fail);
-	}).catch(fail);
+		}
+	};
+	store.watchGame((latestGame) => {
+		if (!latestGame) {
+			fail();
+			return;
+		}
+		game = latestGame;
+		update();
+	}, fail);
+	store.watchPlayers((latestPlayers) => {
+		players = latestPlayers;
+		update();
+	}, fail);
 
 	return (result) => {
 		latest = result;

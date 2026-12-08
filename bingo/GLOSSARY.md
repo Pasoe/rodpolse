@@ -4,6 +4,30 @@ Bingo for the team's Christmas party. Squares hold things that might happen at t
 
 ## Language
 
+### Games
+
+**Game**:
+One bingo game, with its own Item Pool, Instant Bingo Pool, Free Square, Players and Leaderboard, run by the Boss.
+_Avoid_: match, session
+
+**Game link**:
+The link to a Game's Join page, which the Boss shares with the Players.
+_Avoid_: invite link
+
+**Game Status**:
+Whether a Game is Running, or has Ended until the Boss resumes it.
+_Avoid_: state
+
+**Round**:
+One play-through of a Game. Resetting the game starts the next Round: every Card is cleared, and Scores from older Rounds no longer count.
+
+**Join**:
+A Player entering a Game under initials it doesn't have yet. They get the next free Seat.
+_Avoid_: sign up, register
+
+**Seat**:
+A Player's place in the order Players Joined the Game, counted from 0. It picks their Instant Bingo Item, and is never given to anyone else.
+
 ### Players and Cards
 
 **Player**:
@@ -11,7 +35,7 @@ A team member taking part in the game, identified by their initials.
 _Avoid_: user, participant
 
 **Roster**:
-The list of Players in the game, by their initials.
+The Players of a Game, by their initials, in Seat order.
 
 **Password**:
 The word shared within the team that unlocks the game. Each device asks for it once.
@@ -25,10 +49,10 @@ A second word, known only to the Boss, that unlocks the Boss's page. It is not t
 
 **Reset**:
 The Boss clearing a Player's Ticks and setting their Score back to 0. A closed Card is cleared the next time it is opened.
-Resetting the game Resets every Player and resumes the game.
+Resetting the game starts the next Round, which does the same for every Player at once, and resumes the game.
 
 **End**:
-The Boss stopping the game. Cards can still be Ticked, but the Leaderboard stops changing until the Boss resumes the game.
+The Boss stopping the game, setting its Game Status to Ended. Cards can still be Ticked, but the Leaderboard stops changing until the Boss resumes the game.
 _Avoid_: stop, pause, freeze
 
 **Card**:

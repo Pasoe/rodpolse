@@ -1,5 +1,6 @@
-# Generates a Card page at bingo/<initials>/index.html for every Player in roster.json,
-# and removes generated Card pages for Players no longer in the Roster.
+# Generates a page at bingo/<initials>/index.html for every Player in roster.json, which redirects to their Card in
+# the live Game, so the links handed out before Games lived in Firestore keep working. Removes generated pages for
+# Players no longer in the Roster.
 # Also lists every picture in bingo/hands/ in hands.json, for the hands that fly with the sausages.
 # Run it after editing roster.json, the title in game.json or the pictures in bingo/hands/, then commit the result.
 $ErrorActionPreference = 'Stop'
@@ -15,13 +16,14 @@ $template = @'
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="generator" content="bingo/build.ps1">
-	<meta name="bingo-player" content="__INITIALS__">
+	<meta http-equiv="refresh" content="0; url=../play/?player=__INITIALS__">
 	<title>__TITLE__</title>
 	<link rel="stylesheet" href="../bingo.css">
 </head>
 <body>
-	<main id="app" class="app"></main>
-	<script type="module" src="../scripts/main.js"></script>
+	<main class="app">
+		<p class="message"><a href="../play/?player=__INITIALS__">Open your Card</a></p>
+	</main>
 </body>
 </html>
 '@
@@ -44,7 +46,7 @@ foreach ($player in $roster) {
 	$playerDir = Join-Path $bingoDir $initials
 	New-Item -ItemType Directory -Path $playerDir -Force | Out-Null
 	[System.IO.File]::WriteAllText((Join-Path $playerDir 'index.html'), $template.Replace('__INITIALS__', $initials), $utf8NoBom)
-	Write-Host "Card page: bingo/$initials/"
+	Write-Host "Redirect to the Card: bingo/$initials/"
 }
 
 Get-ChildItem $bingoDir -Directory | Where-Object { $allInitials -notcontains $_.Name } | ForEach-Object {
@@ -52,7 +54,7 @@ Get-ChildItem $bingoDir -Directory | Where-Object { $allInitials -notcontains $_
 	$page = Join-Path $_.FullName 'index.html'
 	if ($files.Count -eq 1 -and (Test-Path $page) -and (Get-Content $page -Raw).Contains($generatorMarker)) {
 		Remove-Item $_.FullName -Recurse
-		Write-Host "Removed stale Card page: bingo/$($_.Name)/"
+		Write-Host "Removed stale redirect: bingo/$($_.Name)/"
 	}
 }
 

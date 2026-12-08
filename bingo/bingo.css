@@ -554,6 +554,11 @@ summary.leaderboard-title {
 	color: #b3261e;
 }
 
+/* Asking unknown initials to Join is a question, not an error. */
+.error.question {
+	color: inherit;
+}
+
 .message {
 	padding-top: 20vh;
 	text-align: center;
@@ -577,6 +582,16 @@ summary.leaderboard-title {
 
 .boss .header {
 	margin-bottom: 16px;
+}
+
+.game-link {
+	margin: 0 0 16px;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
+.game-link a {
+	color: var(--gold);
 }
 
 .boss .standing {
@@ -615,6 +630,10 @@ summary.leaderboard-title {
 
 .boss-action {
 	padding: 10px;
+}
+
+.boss-action.migrate {
+	grid-column: 1 / -1;
 }
 
 .boss-action:disabled {
