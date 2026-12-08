@@ -21,6 +21,11 @@ export function newGameUrl() {
 	return pageUrl("new/", {});
 }
 
+// The Skin creator.
+export function skinUrl() {
+	return pageUrl("skin/", {});
+}
+
 // A URL with the site's host written with ø, for showing and sharing. Browsers open it all the same.
 export function displayUrl(url) {
 	const parsed = new URL(url);

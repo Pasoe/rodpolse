@@ -51,6 +51,37 @@ service cloud.firestore {
         && data.keyHash.matches('[0-9a-f]{64}');
     }
 
+    // A Skin's look, as validSkin() in scripts/domain/skin.js: a "#rrggbb" for each colour variable and no other, a
+    // heading and a body font, and whether the Card has the garland. The colour keys are COLOR_VARIABLES and the fonts
+    // the keys of FONTS in scripts/domain/skin.js; keep the lists in step.
+    function skinValues(data) {
+      let colorKeys = ['green-dark', 'green', 'text', 'gold', 'paper', 'paper-edge', 'ink', 'free-square', 'tick-count',
+        'sausage', 'sausage-dark', 'button-text', 'field', 'error'];
+      let fonts = ['georgia', 'system', 'arial', 'verdana', 'trebuchet', 'times', 'courier', 'impact', 'fredoka',
+        'lobster', 'pacifico', 'bangers', 'pressStart', 'mountainsOfChristmas', 'playfair', 'nunito', 'comicNeue',
+        'specialElite'];
+      let colors = data.colors;
+      return colors is map
+        && colors.keys().hasOnly(colorKeys)
+        && colors.keys().hasAll(colorKeys)
+        && isColor(colors['green-dark']) && isColor(colors['green']) && isColor(colors['text'])
+        && isColor(colors['gold']) && isColor(colors['paper']) && isColor(colors['paper-edge'])
+        && isColor(colors['ink']) && isColor(colors['free-square']) && isColor(colors['tick-count'])
+        && isColor(colors['sausage']) && isColor(colors['sausage-dark']) && isColor(colors['button-text'])
+        && isColor(colors['field']) && isColor(colors['error'])
+        && data.headingFont in fonts
+        && data.bodyFont in fonts
+        && data.garland is bool;
+    }
+
+    function isColor(value) {
+      return value is string && value.matches('#[0-9a-f]{6}');
+    }
+
+    function isSkinName(name) {
+      return name is string && name.size() > 0 && name.size() <= 40;
+    }
+
     // An Account's name, so Boss pages can show who their Bosses are. Written once, when the Account first connects.
     match /users/{uid} {
       allow read: if signedIn();
@@ -74,6 +105,31 @@ service cloud.firestore {
         && request.resource.data.keyHash == get(/databases/$(database)/documents/secrets/bigBoss).data.keyHash;
     }
 
+    // The Skin pool: made in the Skin creator by any Account. Only its maker saves over it; the Big Boss may also
+    // delete it. A Game keeps a copy of the Skin it picked, so none of this changes a Game.
+    match /skins/{skin} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && isSkin(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn()
+        && resource.data.createdBy == request.auth.uid
+        && isSkin(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if signedIn() && (resource.data.createdBy == request.auth.uid || isBigBoss());
+
+      function isSkin(data) {
+        let keys = ['name', 'colors', 'headingFont', 'bodyFont', 'garland', 'createdBy', 'createdAt', 'updatedAt'];
+        return data.keys().hasOnly(keys)
+          && data.keys().hasAll(keys)
+          && data.updatedAt == request.time
+          && isSkinName(data.name)
+          && skinValues(data);
+      }
+    }
+
     match /games/{game} {
       allow get: if signedIn();
       allow list: if signedIn();
@@ -81,13 +137,15 @@ service cloud.firestore {
       allow update: if signedIn()
         && (isSeatTaken() || ((isStatusChange() || isResetGame() || isEdit()) && canManage(game)));
 
-      // A new Game is a Draft with no Players yet, made by this Account now, as in scripts/data/games.js.
+      // A new Game is a Draft with no Players yet, made by this Account now, as in scripts/data/games.js. Its skin is
+      // optional.
       function isNewGame() {
         let created = request.resource.data;
         let keys = ['title', 'freeSquare', 'items', 'instantBingoItems', 'seed', 'status', 'round', 'seats', 'createdBy',
           'createdAt', 'schemaVersion'];
-        return created.keys().hasOnly(keys)
+        return created.keys().hasOnly(keys.concat(['skin']))
           && created.keys().hasAll(keys)
+          && isGameSkin(created.get('skin', null))
           && created.schemaVersion == 1
           && created.status == 'draft'
           && created.round == 0
@@ -121,17 +179,28 @@ service cloud.firestore {
           && stored.status in ['running', 'ended'];
       }
 
-      // The title, and while Draft the Pools and Free Square too: later edits would reshuffle every Card.
+      // The title and the Skin, and while Draft the Pools and Free Square too: later edits would reshuffle every Card.
       function isEdit() {
         let stored = resource.data;
         let updated = request.resource.data;
         let changed = updated.diff(stored).affectedKeys();
-        return (changed.hasOnly(['title'])
-            || (stored.status == 'draft' && changed.hasOnly(['title', 'items', 'instantBingoItems', 'freeSquare'])))
+        return (changed.hasOnly(['title', 'skin'])
+            || (stored.status == 'draft' && changed.hasOnly(['title', 'skin', 'items', 'instantBingoItems', 'freeSquare'])))
+          && isGameSkin(updated.get('skin', null))
           && updated.title is string
           && updated.items is list
           && updated.instantBingoItems is list
           && updated.freeSquare is string;
+      }
+
+      // A Game's copy of the Skin it picked, with its name and without the pool's bookkeeping, or null for the default.
+      function isGameSkin(skin) {
+        return skin == null
+          || (skin is map
+            && skin.keys().hasOnly(['name', 'colors', 'headingFont', 'bodyFont', 'garland'])
+            && skin.keys().hasAll(['name', 'colors', 'headingFont', 'bodyFont', 'garland'])
+            && isSkinName(skin.name)
+            && skinValues(skin));
       }
 
       // Join takes the next free Seat, by anyone. The new Player's clause checks that both happen in one transaction;

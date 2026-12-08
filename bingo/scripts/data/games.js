@@ -55,7 +55,8 @@ export async function connectGames() {
 		},
 
 		// Creates a Draft Game with a new ID and seed, sets its Boss Password, and makes this Account its Boss, all in
-		// one batch. fields holds { title, freeSquare, items, instantBingoItems }. Resolves to the new ID.
+		// one batch. fields holds { title, freeSquare, items, instantBingoItems, skin }, skin null for the default Skin.
+		// Resolves to the new ID.
 		async createGame(fields, bossPassword) {
 			const gameDoc = firestore.doc(games);
 			const keyHash = await bossKeyHash(gameDoc.id, bossPassword);

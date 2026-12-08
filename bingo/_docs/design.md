@@ -30,19 +30,28 @@ Made with the user. Change them only with the user.
 | Played Games are found by a scan: list every Game, then `get` `players/{name}` in each (phase 7) | The user's choice. No rule, index or data change, and Players from every phase are found, since phase 6 keys every Player by its Account name. It costs one read per Game, which is fine while there are tens of Games. Revisit with an index on a Player field if it grows to hundreds. |
 | Played Games is a section in the Lobby, below My Games, each entry with the Game's title linking to its play page and its Status (phase 7) | The user's choice. |
 | An Archived Game's play page shows the Account's own Card read-only, with the final Leaderboard; without a Player it says the Game is archived (phase 7) | The user's choice. The rules already refuse Ticks in an Archived Game, so read-only is only the UI catching up. |
+| A Skin is data only: the colour variables, a heading font and a body font from a fixed list, and a garland on/off flag. Raw CSS is never accepted (phase 8) | Anyone can save a Skin, so nothing in it may run or inject styles. |
+| The font list is web-safe stacks plus ten web fonts self-hosted in `bingo/fonts/`. No Google Fonts (phase 8) | The user's choice. No third party sees the visitors, and the fonts work offline from the cache. |
+| The heading font replaces the Georgia from before phase 8 (title, headings, Squares, ...); the body font replaces the system font (phase 8) | The user's choice. |
+| A Game doesn't track the Skin it was copied from; a Boss who wants a changed Skin picks it again (phase 8) | The user's choice. Keeps the Game's `skin` a plain copy. |
+| The Default Skin is the `:root` values in `bingo.css`, in the repo. A Game with no Skin, or with one that doesn't validate, falls back to it (phase 8) | The live Game and every Game from before phase 8 keep their look. |
+| Skins live in a shared `skins` collection. Any Account saves one and its uid owns it; only the owner edits or deletes it, and the Big Boss deletes any (phase 8) | The user's choice. Same ownership model as Games, without passwords. |
+| Picking a Skin copies its values onto the Game, not a reference (phase 8) | Loading a Game stays one read, and later edits to a Skin don't change running Games. |
+| Only a Game's pages are skinned: Join, Card and Boss page. The Lobby, Create Game and the Big Boss page keep the default (phase 8) | The user's choice. The Skin creator shows the Skin being made, as its preview. |
+| The Skin creator is linked from the Skin dropdown in the game form and from the Lobby (phase 8) | The user's choice. |
 
 ## Architecture
 
-`bingo/scripts/` holds native ES modules. Every page loads `scripts/main.js` as `<script type="module">`, which shows the sign-in screen until there is an Account, then picks the page from its `<meta name="bingo-page">`: `lobby` (`/bingo/`), `new` (Create Game), `play` (the Join page and the Cards) or `boss` (a Game's Boss page, or the Big Boss page without `?game=`). Layers, inside out:
+`bingo/scripts/` holds native ES modules. Every page loads `scripts/main.js` as `<script type="module">`, which shows the sign-in screen until there is an Account, then picks the page from its `<meta name="bingo-page">`: `lobby` (`/bingo/`), `new` (Create Game), `play` (the Join page and the Cards), `boss` (a Game's Boss page, or the Big Boss page without `?game=`) or `skin` (the Skin creator, phase 8). Layers, inside out:
 
-- `domain/`: pure game logic (dealing, scoring, ranking, statuses and permissions). No DOM, no Firebase; Node can import it directly.
-- `data/`: the only code that touches Firebase or device storage. `data/firebase.js` connects and shows the sign-in screen (`ui/signIn.js`) until there is an Account; `data/auth.js` signs in and creates Accounts. Pages get plain objects (times in milliseconds), never Firestore types. `data/gameStore.js` documents what is stored for one Game; `data/games.js` lists Games and creates them; `data/templates.js` loads the Templates from `bingo/templates.json`.
-- `ui/`: DOM building. The decorations (garland, Sausage Rain, shake) are self-contained there. `ui/gameForm.js` is the Game setup form shared by Create Game and the Boss page; `ui/gameList.js` is a Game's row in My Games and on the Big Boss page, and in Played Games; `ui/copyLink.js` is the "Copy game link" button.
+- `domain/`: pure game logic (dealing, scoring, ranking, statuses, permissions and Skins). No DOM, no Firebase; Node can import it directly.
+- `data/`: the only code that touches Firebase or device storage. `data/firebase.js` connects and shows the sign-in screen (`ui/signIn.js`) until there is an Account; `data/auth.js` signs in and creates Accounts. Pages get plain objects (times in milliseconds), never Firestore types. `data/gameStore.js` documents what is stored for one Game; `data/games.js` lists Games and creates them; `data/templates.js` loads the Templates from `bingo/templates.json`; `data/skins.js` lists, saves, edits and deletes the pool's Skins.
+- `ui/`: DOM building. The decorations (garland, Sausage Rain, shake) are self-contained there. `ui/gameForm.js` is the Game setup form shared by Create Game and the Boss page; `ui/gameList.js` is a Game's row in My Games and on the Big Boss page, and in Played Games; `ui/copyLink.js` is the "Copy game link" button; `ui/skin.js` shows a page in a Skin.
 - `pages/`: one module per page, wiring the rest together.
 
 URLs of pictures and JSON resolve against `baseUrl` from `scripts/baseUrl.js` (built on `import.meta.url`). `scripts/routes.js` builds the pages' URLs and holds the live Game's ID. Browsers give the host in punycode (`xn--rdplse-byac.dk`); `displayUrl()` writes it as `rødpølse.dk` for links people see and copy.
 
-Folders directly in `bingo/` are URLs. GitHub Pages builds the site with Jekyll, which leaves folders starting with `_` (`_dev`, `_docs`) off the website.
+Folders directly in `bingo/` are URLs. GitHub Pages builds the site with Jekyll, which leaves folders starting with `_` (`_dev`, `_docs`) off the website. `bingo/fonts/` holds the self-hosted web fonts (phase 8), each `woff2` beside its licence, and `fonts.css` with one `@font-face` each (`font-display: swap`), so a font file is only downloaded when a Skin uses it. The Game's pages and the Skin creator link `fonts.css`.
 
 ## Data model
 
@@ -57,7 +66,7 @@ games/{gameId}                     the live Game keeps "christmas-2026-test-1"; 
   round                                                phase 1
   seats                                                phase 1 (the next free Seat)
   createdBy, createdAt                                 phase 3
-
+  skin: { name, colors, headingFont, bodyFont, garland }   phase 8; optional, a copy of the picked Skin. Missing or null is the Default Skin
 games/{gameId}/players/{initials}  keyed by Account name from phase 5; older Players keep their initials
   score, ticksToGo, instantBingo, reachedAt: { "1".."5": time }, resets, ticked[]   phase 0
   seat, round, joinedAt, publishedAt                   phase 1
@@ -67,6 +76,13 @@ games/{gameId}/secrets/boss        { keyHash }         phase 2; no client can re
 games/{gameId}/bosses/{uid}        { uid, keyHash }    phase 2, unlockedAt phase 4
 secrets/bigBoss                    { keyHash }         phase 2; created by hand in the Firebase console
 bigBosses/{uid}                    { keyHash }         phase 2
+
+skins/{skinId}                     auto-ID; phase 8
+  name                             1 to 40 characters, shown in the pickers
+  colors: { <variable>: "#rrggbb" }    one key per variable in COLOR_VARIABLES (domain/skin.js), all required
+  headingFont, bodyFont            IDs from FONTS in domain/skin.js
+  garland: true | false
+  createdBy, createdAt, updatedAt
 ```
 
 ## Invariants
@@ -92,6 +108,9 @@ bigBosses/{uid}                    { keyHash }         phase 2
   - The Leaderboard and Tick Counts ignore Players from older rounds; the Boss page lists them with no Score.
 - **Reset of one Player**: Score fields and `card` cleared and `resets + 1`. Open Cards clear as `card` goes, and say so when they see `resets` change.
 - **Ended**: read-only. Cards can't be Ticked (their Squares are disabled and a note says why), nobody can Join, and nothing is published. The Leaderboard stops following the Players live and reads them once each time the Status changes, so an Ended Game costs no reads per Player change; it follows them again when the Game resumes. A Boss can still Reset Players, Reset the game (which resumes it), Resume and Archive.
+- **Skin** (phase 8): `domain/skin.js` holds `COLOR_VARIABLES` (the 14 skinnable colour variables of `bingo.css`, keyed without `--`), `FONTS` (ID → label and CSS stack: 8 web-safe stacks, the Georgia and system stacks among them, and the 10 web fonts), `DEFAULT_SKIN` (the same values as `:root`) and `validSkin()`: every colour key present and no other, each `#[0-9a-f]{6}`, both fonts in `FONTS`, `garland` a boolean. The name (1 to 40 characters) is checked by the form and the rules only, as a Game's Skin is shown without it. `applySkin()` in `ui/skin.js` sets only those variables and `--font-heading`/`--font-body` on `<html>`, from a valid Skin, and toggles the `no-garland` class (`--frame-pad: 0`); anything else shows the Default Skin by clearing them. The play page applies the Game's Skin once it has loaded the Game, also for its Draft and Archived messages, and mounts the garland only while the Skin has one; the Boss page follows the Game's `skin` live. The Lobby, Create Game and the Big Boss page never apply one.
+- **Picking a Skin**: the game form's Skin dropdown lists Default, the Game's own copy ("(this Game's)") while it has one, then the pool, newest first. Picking a pool Skin copies its values; Create Game and the Boss page's Save send them as `skin`, Default sends `null`. The Skin can change in any Status, beside the title. A link beside it opens the Skin creator in a new tab.
+- **Skin creator** (`/bingo/skin/`): a colour picker per variable, the two font dropdowns (each option in its own font) and the garland toggle, starting from the Default Skin or a pool Skin. Every change calls `applySkin()` on the whole page, whose preview is a sample Card from the card view, dealt from the first Template's Items, that can be Ticked locally. "Save as a new Skin" adds it to the pool; the owner also sees "Save over" and "Delete", and the Big Boss sees "Delete" on every Skin. Games that picked a Skin keep their copy whatever happens to it.
 
 ## Permissions
 
@@ -110,6 +129,8 @@ Which fields each role may change:
 | `createdBy`, `createdAt`, `seed`, `schemaVersion` | nobody after creation |
 | `items`, `instantBingoItems`, `freeSquare` | a Boss, only while Draft |
 | `status`, `round`, `title` | a Boss |
+| `skin` | a Boss, in any Status; the creator may set it on a new Game. `null`, or a map of exactly `name`, `colors`, `headingFont`, `bodyFont`, `garland` passing `skinValues()` (phase 8) |
+| `skins/{skinId}` | created by any Account, with `createdBy` its uid and `createdAt`/`updatedAt` the request time; updated only by `createdBy`, which can't change `createdBy` or `createdAt`; deleted by `createdBy` or the Big Boss (phase 8) |
 | `seats` | anyone Joining: `+ 1` in the same transaction that creates their Player with `seat` = the old value |
 | `secrets/boss` | a Boss (changing the Boss Password), the Big Boss (setting the first one), or the creator in the batch that creates the Game: `exists()` sees the data from before the batch, so the creator isn't a Boss yet |
 | `bosses/{uid}` | created by that uid with the right `keyHash` (unlocking); deleted by a Boss (Remove) |
@@ -118,7 +139,7 @@ Which fields each role may change:
 | Player `card` | the Account named like the Player, while Running, with `card.round` the Game's `round`, at most 24 `items` and a bool `instantBingo`; a Boss deletes it (Reset) |
 | Player Score fields | the Account named like the Player, while Running and in the current round; a Boss for Resets and test data |
 
-Reads: every Account may `get` a Game, read its Players and read `users`. Every Account may `list` Games. `secrets` are never readable. `bosses/{uid}` is readable by that uid and by the Game's Bosses, who may also list them; a collection-group `list` of `bosses` is allowed only for documents whose `uid` is the reader's (My Games). `bigBosses/{uid}` only by that uid.
+Reads: every Account may `get` a Game, read its Players and read `users` and `skins`. Every Account may `list` Games. `secrets` are never readable. `bosses/{uid}` is readable by that uid and by the Game's Bosses, who may also list them; a collection-group `list` of `bosses` is allowed only for documents whose `uid` is the reader's (My Games). `bigBosses/{uid}` only by that uid.
 
 Known limits, accepted for a team game:
 
@@ -129,6 +150,7 @@ Known limits, accepted for a team game:
 - A device that signs in to an existing Account, rather than creating one, leaves the unlocks of its anonymous uid behind; Bosses unlock again with the Boss Password. Its Cards need nothing, as the Account named like the Player owns it.
 - A forgotten password needs the Big Boss in the Firebase console.
 - Any Account can create any number of Games, all shown in the Lobby, so it can be spammed; the Big Boss can Archive them.
+- Any Account can likewise fill the Skin pool; the Big Boss can delete Skins.
 
 ## Routing
 
@@ -139,6 +161,7 @@ Known limits, accepted for a team game:
 | `/bingo/` | the Lobby: the Games to Join, then My Games and Played Games | phase 3; My Games phase 4; Played Games phase 7 |
 | `/bingo/boss/` | Big Boss page, behind the Big Boss Password: every Game, and Create Game | phase 2 |
 | `/bingo/new/` | Create Game, open to every Account from phase 4 | phase 3 |
+| `/bingo/skin/` | the Skin creator, open to every Account; linked from the Lobby and the game form | phase 8 |
 
 The live Game's ID lives in one place, `LIVE_GAME_ID` in `scripts/routes.js`. `main.js` sends `play/` without `?game=` on to the live Game, ignoring an old `?player=`, and shows the Big Boss page for `boss/` without `?game=`. The `/bingo/<initials>/` redirect pages from phase 1 were removed after phase 6; their old links now 404. A play page for a missing Game says there is none.
 
@@ -146,6 +169,7 @@ The live Game's ID lives in one place, `LIVE_GAME_ID` in `scripts/routes.js`. `m
 
 - They live in `bingo/firestore.rules`. There is no CLI deploy: the user pastes the file into the Firebase console (Firestore Database → Rules → Publish), so tell the user whenever it changes.
 - One clause per kind of write (create, status, Reset game, edit, Join, Tick, Score, Reset, unlock, Remove), each checking the request's own data before it fetches any document, so a write only spends access calls in the clause it matches.
+- `skinValues()` checks a Skin's colour keys and font IDs against lists that must stay in step with `COLOR_VARIABLES` and `FONTS` in `domain/skin.js`; each list has a comment pointing at the other (phase 8).
 - Tested on the Firestore emulator, see [testing.md](testing.md#rule-tests).
 - Deploy order: the rules must accept what both the deployed code and the new code write, unless a phase plans a cutover (phases 1, 2 and 5 do). Publish the rules first, then push the code. Pages left open from before keep running the old code until they are reloaded.
 - Limits: 10 `get()`/`getAfter()`/`exists()` calls per write and 20 per batch or transaction. Each write in a batch counts its own calls, even of a document another write in the batch already fetched ([Firebase's example](https://firebase.google.com/docs/firestore/manage-data/transactions#security_rules_limits)); only repeats within one write's evaluation may be cached. A Boss's Score write can take 3 calls (two `exists()` and the Game), so the Boss page writes test data in one batch per Player, committed together.

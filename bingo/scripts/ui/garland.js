@@ -55,7 +55,8 @@ export function mountGarland(frame, sky) {
 		const pad = parseFloat(getComputedStyle(frame).paddingLeft);
 		const sideRoom = Math.min(box.left, document.documentElement.clientWidth - box.right);
 		svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
-		svg.innerHTML = garlandMarkup(box.width, box.height, pad, sideRoom);
+		// A Skin without a garland leaves no padding, and the garland can't be drawn in none.
+		svg.innerHTML = pad > 0 ? garlandMarkup(box.width, box.height, pad, sideRoom) : "";
 		breeze.setSwayers(svg, box.width);
 		handPops.setHands();
 	};

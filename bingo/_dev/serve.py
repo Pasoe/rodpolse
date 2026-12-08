@@ -25,7 +25,8 @@ root = args.root.resolve()
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".json": "application/json"}
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".json": "application/json",
+                     ".woff2": "font/woff2"}
 
     def __init__(self, *handler_args, **kwargs):
         super().__init__(*handler_args, directory=str(root), **kwargs)

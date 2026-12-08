@@ -1,6 +1,7 @@
 import { createTickStore } from "../data/tickStore.js";
 import { INSTANT_BINGO_LABEL, MILESTONES, dealCard, dealInstantBingo, evaluate } from "../domain/card.js";
 import { canTick, poolsOf } from "../domain/game.js";
+import { hasGarland } from "../domain/skin.js";
 import { mulberry32, xmur3 } from "../util/random.js";
 import { buildCardView, fitText, renderState, renderTickCounts, setTickable } from "../ui/cardView.js";
 import { observeSize } from "../ui/dom.js";
@@ -88,7 +89,9 @@ export async function initCard(store, game, player, data) {
 	});
 	view.instantBingo.addEventListener("click", () => tick(ticks.toggleInstantBingo));
 
-	mountGarland(view.frame, sky);
+	if (hasGarland(game.skin)) {
+		mountGarland(view.frame, sky);
+	}
 	observeSize(view.card, () => view.squares.forEach(fitText));
 }
 

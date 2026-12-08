@@ -2,12 +2,14 @@ import { connectBosses } from "../data/bosses.js";
 import { connectGame } from "../data/gameStore.js";
 import { STATUS, canJoin } from "../domain/game.js";
 import { canManage } from "../domain/permissions.js";
+import { hasGarland } from "../domain/skin.js";
 import { bossUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
 import { mountGarland } from "../ui/garland.js";
 import { showLeaderboard } from "../ui/leaderboard.js";
 import { showBossLink, showMessage } from "../ui/page.js";
 import { createSausageSky } from "../ui/sausageSky.js";
+import { applySkin } from "../ui/skin.js";
 import { initCard } from "./card.js";
 
 // The play page: the Account's own Player's Card, otherwise the Join page, which Joins the Account by its name. An
@@ -19,6 +21,7 @@ export async function initPlay(gameId) {
 		showMessage("There is no Game at this link.");
 		return;
 	}
+	applySkin(game.skin);
 	if (game.status === STATUS.draft) {
 		showMessage(`${game.title || "This Game"} hasn't started yet. Try again once the Boss starts it.`);
 		return;
@@ -70,7 +73,9 @@ function showJoin(store, game) {
 	const leaderboard = element("section", "leaderboard");
 	leaderboard.append(element("h2", "leaderboard-title", "Leaderboard"));
 	app.replaceChildren(element("h1", "title", game.title), frame, leaderboard);
-	mountGarland(frame, createSausageSky());
+	if (hasGarland(game.skin)) {
+		mountGarland(frame, createSausageSky());
+	}
 	showLeaderboard(leaderboard, store);
 
 	if (!canJoin(game.status)) {

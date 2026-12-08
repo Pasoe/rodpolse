@@ -229,6 +229,126 @@ describe("Games", () => {
 	});
 });
 
+// A Skin's look, as the Skin creator and the game form send it.
+const look = (overrides = {}) => ({
+	name: "Night",
+	colors: {
+		"green-dark": "#000000", green: "#111111", text: "#ffffff", gold: "#f4c95d", paper: "#fffaf0", "paper-edge": "#d8c8a4",
+		ink: "#2a1810", "free-square": "#fdeeb8", "tick-count": "#b3a184", sausage: "#d9472d", "sausage-dark": "#7d1d10",
+		"button-text": "#ffffff", field: "#ffffff", error: "#b3261e"
+	},
+	headingFont: "lobster",
+	bodyFont: "system",
+	garland: false,
+	...overrides
+});
+const withColor = (name, value) => {
+	const colors = { ...look().colors, [name]: value };
+	if (value === undefined) {
+		delete colors[name];
+	}
+	return look({ colors });
+};
+// Every way a look can be wrong, by what the rules must refuse.
+const badLooks = {
+	"a bad colour": withColor("gold", "gold"),
+	"an upper-case colour": withColor("gold", "#F4C95D"),
+	"a short colour": withColor("gold", "#fc5"),
+	"a missing colour": withColor("gold", undefined),
+	"an extra colour": withColor("background-image", "#000000"),
+	"an unknown font": look({ headingFont: "papyrus" }),
+	"a garland that isn't a boolean": look({ garland: "yes" }),
+	"an extra key": look({ css: "body { display: none }" }),
+	"a name over 40 characters": look({ name: "x".repeat(41) })
+};
+
+const skinDoc = (db, id = "s1") => doc(db, "skins", id);
+const newSkin = (uid, overrides = {}) => ({ ...look(overrides), createdBy: uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+const seedSkin = () => env.withSecurityRulesDisabled((context) =>
+	setDoc(skinDoc(context.firestore()), { ...look(), createdBy: ALICE, createdAt: Timestamp.now(), updatedAt: Timestamp.now() }));
+
+describe("Skins", () => {
+	test("any Account saves a Skin as its own, made now; signed-out users don't", async () => {
+		await assertSucceeds(setDoc(skinDoc(as(BOB), "new"), newSkin(BOB)));
+		await assertFails(setDoc(skinDoc(as(BOB), "other"), newSkin(ALICE)));
+		await assertFails(setDoc(skinDoc(as(BOB), "old"), { ...newSkin(BOB), createdAt: Timestamp.fromMillis(0) }));
+		await assertFails(setDoc(skinDoc(as(BOB), "stale"), { ...newSkin(BOB), updatedAt: Timestamp.fromMillis(0) }));
+		await assertFails(setDoc(skinDoc(as(BOB), "unnamed"), newSkin(BOB, { name: "" })));
+		await assertFails(setDoc(skinDoc(signedOut(), "anon"), newSkin(BOB)));
+	});
+
+	test("a Skin with a bad look is refused", async () => {
+		for (const [what, bad] of Object.entries(badLooks)) {
+			await assertFails(setDoc(skinDoc(as(BOB), "bad"), { ...bad, createdBy: BOB, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }), what);
+		}
+	});
+
+	test("every Account reads the Skins", async () => {
+		await seedSkin();
+		await assertSucceeds(getDoc(skinDoc(as(BOB))));
+		await assertSucceeds(getDocs(collection(as(BOB), "skins")));
+		await assertFails(getDoc(skinDoc(signedOut())));
+	});
+
+	test("only its maker saves over a Skin, keeping createdBy and createdAt", async () => {
+		await seedSkin();
+		const edit = { ...look({ name: "Day", garland: true }), updatedAt: serverTimestamp() };
+		await assertFails(updateDoc(skinDoc(as(BOB)), edit));
+		await assertFails(updateDoc(skinDoc(as(BIG)), edit));
+		await assertFails(updateDoc(skinDoc(as(ALICE)), { ...edit, createdBy: BOB }));
+		await assertFails(updateDoc(skinDoc(as(ALICE)), { ...edit, createdAt: serverTimestamp() }));
+		await assertFails(updateDoc(skinDoc(as(ALICE)), { name: "Day" }));
+		await assertFails(updateDoc(skinDoc(as(ALICE)), { ...edit, headingFont: "papyrus" }));
+		await assertSucceeds(updateDoc(skinDoc(as(ALICE)), edit));
+	});
+
+	test("its maker or the Big Boss deletes a Skin; nobody else", async () => {
+		await seedSkin();
+		await assertFails(deleteDoc(skinDoc(as(BOB))));
+		await assertFails(deleteDoc(skinDoc(as(CREATOR))));
+		await assertSucceeds(deleteDoc(skinDoc(as(BIG))));
+		await seedSkin();
+		await assertSucceeds(deleteDoc(skinDoc(as(ALICE))));
+	});
+});
+
+describe("A Game's Skin", () => {
+	const gameSkin = (overrides) => look(overrides);
+
+	test("a new Game may have a Skin, null, or none", async () => {
+		await assertSucceeds(createGame(db(BOB), BOB, (data) => ({ ...data, skin: gameSkin() })));
+		await assertSucceeds(createGame(db(BOB), BOB, (data) => ({ ...data, skin: null })));
+		await assertSucceeds(createGame(db(BOB), BOB));
+	});
+
+	test("a new Game's Skin with a bad look, or the pool's bookkeeping, is refused", async () => {
+		for (const [what, bad] of Object.entries(badLooks)) {
+			await assertFails(createGame(db(BOB), BOB, (data) => ({ ...data, skin: bad })), what);
+		}
+		await assertFails(createGame(db(BOB), BOB, (data) => ({ ...data, skin: { ...gameSkin(), createdBy: BOB } })));
+		await assertFails(createGame(db(BOB), BOB, (data) => ({ ...data, skin: "night" })));
+	});
+
+	test("a Boss changes the Skin in any Status, beside the title", async () => {
+		await assertSucceeds(updateDoc(gameDoc(as(CREATOR)), { title: "Night game", skin: gameSkin() }));
+		await assertSucceeds(updateDoc(gameDoc(as(BIG)), { skin: null }));
+		await assertSucceeds(updateDoc(gameDoc(as(CREATOR), DRAFT), { skin: gameSkin(), items: ["x"] }));
+		await setStatus("ended");
+		await assertSucceeds(updateDoc(gameDoc(as(CREATOR)), { skin: gameSkin({ garland: true }) }));
+		await setStatus("archived");
+		await assertSucceeds(updateDoc(gameDoc(as(CREATOR)), { skin: gameSkin() }));
+	});
+
+	test("nobody else changes the Skin, and a bad one is refused", async () => {
+		await assertFails(updateDoc(gameDoc(as(BOB)), { skin: gameSkin() }));
+		await assertFails(updateDoc(gameDoc(as(BOB)), { skin: null }));
+		for (const [what, bad] of Object.entries(badLooks)) {
+			await assertFails(updateDoc(gameDoc(as(CREATOR)), { title: "T", skin: bad }), what);
+		}
+		await assertFails(updateDoc(gameDoc(as(CREATOR)), { skin: gameSkin(), items: ["x"] }));
+	});
+});
+
 describe("Secrets and unlocks", () => {
 	test("nobody reads a secret", async () => {
 		await assertFails(getDoc(doc(as(CREATOR), "games", GAME, "secrets", "boss")));

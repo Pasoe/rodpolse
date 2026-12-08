@@ -1,5 +1,6 @@
 import { connectBosses } from "../data/bosses.js";
 import { connectGame } from "../data/gameStore.js";
+import { connectSkins } from "../data/skins.js";
 import { FREE_INDEX, LINES, MILESTONES, dealCard, evaluate, tickedItemsOf } from "../domain/card.js";
 import { STATUS, canEditPools, canMove, canResetGame, poolsOf } from "../domain/game.js";
 import { rankPlayers } from "../domain/leaderboard.js";
@@ -11,6 +12,7 @@ import { app, element } from "../ui/dom.js";
 import { createGameForm } from "../ui/gameForm.js";
 import { showMessage } from "../ui/page.js";
 import { askPassword } from "../ui/passwordForm.js";
+import { applySkin } from "../ui/skin.js";
 import { renderStandings } from "../ui/standings.js";
 
 // The Boss page's test data: the share of Players given the Instant Bingo, how far back their Points were reached, and
@@ -37,10 +39,12 @@ const STATUS_ACTION = { [STATUS.draft]: "Start game", [STATUS.running]: "End gam
 export async function initBoss(gameId) {
 	document.title = "Boss";
 	const [store, bosses] = await Promise.all([connectGame(gameId), connectBosses()]);
-	if (!(await store.loadGame())) {
+	const loaded = await store.loadGame();
+	if (!loaded) {
 		showMessage("There is no Game at this link.");
 		return;
 	}
+	applySkin(loaded.skin);
 	const role = await bosses.roleIn(gameId);
 	if (!canManage(role)) {
 		await askPassword("Boss Password", (password) => bosses.unlockGame(gameId, password),
@@ -71,6 +75,7 @@ export async function initBoss(gameId) {
 	editNote.setAttribute("role", "status");
 	const editor = element("form", "game-editor");
 	editor.append(element("h2", "leaderboard-title", "Setup"), gameForm.element, save, editNote);
+	connectSkins().then((pool) => pool.list()).then(gameForm.setSkins, (error) => console.error("Couldn't load the Skins", error));
 	const board = element("section", "leaderboard");
 	const status = element("p", "leaderboard-status", "Loading…");
 	const list = element("ol", "standings");
@@ -214,7 +219,7 @@ export async function initBoss(gameId) {
 		(batch) => batch.setStatus(STATUS.archived)
 	));
 
-	// Outside Draft only the title can change; the Pools are locked.
+	// Outside Draft only the title and the Skin can change; the Pools are locked.
 	editor.addEventListener("submit", (event) => {
 		event.preventDefault();
 		const fields = gameForm.read();
@@ -223,7 +228,7 @@ export async function initBoss(gameId) {
 			return;
 		}
 		isEdited = false;
-		write(editNote, "save", "Saved.", (batch) => batch.edit(canEditPools(game.status) ? fields : { title: fields.title }));
+		write(editNote, "save", "Saved.", (batch) => batch.edit(canEditPools(game.status) ? fields : { title: fields.title, skin: fields.skin }));
 	});
 
 	// Typing TEST, rather than clicking OK, keeps test data from replacing real Scores by accident.
@@ -359,6 +364,7 @@ export async function initBoss(gameId) {
 
 	unsubscribers.push(store.watchGame((latestGame) => {
 		game = latestGame;
+		applySkin(game?.skin);
 		render();
 		renderBosses();
 	}, (error) => {

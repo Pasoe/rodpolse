@@ -1,5 +1,6 @@
 import { connectBosses } from "../data/bosses.js";
 import { connectGames } from "../data/games.js";
+import { connectSkins } from "../data/skins.js";
 import { loadTemplates } from "../data/templates.js";
 import { LOBBY_STATUSES } from "../domain/game.js";
 import { bossUrl } from "../routes.js";
@@ -10,6 +11,7 @@ import { createItemPicker } from "../ui/itemPicker.js";
 // Create Game, /bingo/new/: any Account creates Games. The new Game starts as a Draft, with this Account as its first
 // Boss, and opens on its Boss page, where the Pools can still be edited until it is started. Items can be picked from
 // the Templates, and the Running or Ended Games this Account is a Boss of (any Game for the Big Boss) or in the Lobby.
+// The Skin is picked from the Skins pool; Create Game itself keeps the default Skin.
 export async function initNewGame() {
 	document.title = "Create Game";
 	document.body.classList.add("boss");
@@ -19,16 +21,18 @@ export async function initNewGame() {
 		console.error(error);
 		return [];
 	};
-	const [templates, existing, lobby] = await Promise.all([
+	const [templates, existing, lobby, skins] = await Promise.all([
 		loadTemplates().catch(logAndSkip),
 		(isBigBoss ? games.listAll() : games.listMine()).catch(logAndSkip),
-		games.listLobby().catch(logAndSkip)
+		games.listLobby().catch(logAndSkip),
+		connectSkins().then((pool) => pool.list()).catch(logAndSkip)
 	]);
 
 	const header = element("header", "header");
 	header.append(element("h1", "player", "Create Game"));
 	const form = element("form", "game-editor");
 	const gameForm = createGameForm();
+	gameForm.setSkins(skins);
 	const pickable = new Map(
 		[...existing, ...lobby]
 			.filter(({ game }) => LOBBY_STATUSES.includes(game.status))

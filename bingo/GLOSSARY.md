@@ -146,3 +146,20 @@ _Avoid_: ranking, scoreboard
 **Sausage Rain**:
 The falling-sausage celebration shown when a Player earns a Point.
 _Avoid_: confetti
+
+### Looks
+
+**Skin**:
+How a Game looks: a colour for each skinnable part of the page, a heading font, a body font, and the Garland on or off. A Boss picks one from the pool of Skins for the Game's Join page, Cards and Boss page; the Game keeps a copy, so later changes to the pool's Skin don't reach it.
+_Avoid_: theme, style
+
+**Default Skin**:
+The look of a Game with no Skin, the live Game's: dark green, gold titles in Georgia, and the Garland. The Lobby, Create Game and the Big Boss page always show it.
+_Avoid_: base theme
+
+**Skin creator**:
+The page where any Account makes a Skin, with a sample Card as its preview, and saves it to the pool. Only the Account that saved a Skin can save over it; it or the Big Boss can delete it.
+
+**Garland**:
+The sausage garland with fractal hands round the Card. A Skin can turn it off.
+_Avoid_: frame, border

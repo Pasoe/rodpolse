@@ -1,0 +1,108 @@
+/* The self-hosted web fonts a Skin may pick (FONTS in scripts/domain/skin.js). Each is the Latin subset, so æ, ø
+   and å are in, and each file sits beside its licence. A file is only downloaded when a Skin uses its font.
+   Fonts with one weight cover 400 to 700, so bold headings use the drawn letters instead of a faked bold. */
+
+@font-face {
+	font-family: "Fredoka";
+	font-display: swap;
+	font-weight: 400;
+	src: url("fredoka-400.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Fredoka";
+	font-display: swap;
+	font-weight: 700;
+	src: url("fredoka-700.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Lobster";
+	font-display: swap;
+	font-weight: 400 700;
+	src: url("lobster.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Pacifico";
+	font-display: swap;
+	font-weight: 400 700;
+	src: url("pacifico.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Bangers";
+	font-display: swap;
+	font-weight: 400 700;
+	src: url("bangers.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Press Start 2P";
+	font-display: swap;
+	font-weight: 400 700;
+	src: url("press-start-2p.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Mountains of Christmas";
+	font-display: swap;
+	font-weight: 400;
+	src: url("mountains-of-christmas-400.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Mountains of Christmas";
+	font-display: swap;
+	font-weight: 700;
+	src: url("mountains-of-christmas-700.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Playfair Display";
+	font-display: swap;
+	font-weight: 400;
+	src: url("playfair-display-400.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Playfair Display";
+	font-display: swap;
+	font-weight: 700;
+	src: url("playfair-display-700.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Nunito";
+	font-display: swap;
+	font-weight: 400;
+	src: url("nunito-400.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Nunito";
+	font-display: swap;
+	font-weight: 700;
+	src: url("nunito-700.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Comic Neue";
+	font-display: swap;
+	font-weight: 400;
+	src: url("comic-neue-400.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Comic Neue";
+	font-display: swap;
+	font-weight: 700;
+	src: url("comic-neue-700.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Special Elite";
+	font-display: swap;
+	font-weight: 400 700;
+	src: url("special-elite.woff2") format("woff2");
+}

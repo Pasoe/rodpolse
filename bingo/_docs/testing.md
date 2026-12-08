@@ -12,7 +12,7 @@ python bingo/_dev/serve.py            # http://127.0.0.1:8710/bingo/
 
 It serves the working copy, so a reload picks up edits. Every `.js` file that loads the Firebase SDK from gstatic loads the fake from `bingo/_dev/fake-firebase/` instead.
 
-When a phase changes what `serve.py` patches, update it in the same change. `--root <folder>` serves another tree holding `bingo/`, for [comparing versions](#comparing-against-an-earlier-commit), and `--port` picks the port.
+When a phase changes what `serve.py` patches, update it in the same change. `--root <folder>` serves another tree holding `bingo/`, for [comparing versions](#comparing-against-an-earlier-commit), and `--port` picks the port. It serves `.woff2` as `font/woff2`, which Python's own MIME table may lack, for the Skins' web fonts.
 
 Run the server attached while you test it yourself. Run it detached only when the user wants to try it by hand, and stop it when they are done.
 
@@ -40,7 +40,7 @@ The REST API returns typed fields (`integerValue`, `timestampValue`, `arrayValue
 
 In the browser canvas, run checks with `evaluate_javascript`:
 
-- Override `window.confirm` and `window.prompt` before clicking the Boss page's buttons. A real dialog blocks the page and every later browser call; only opening a new canvas gets past it.
+- Override `window.confirm` and `window.prompt` before clicking the Boss page's buttons or the Skin creator's Delete. A real dialog blocks the page and every later browser call; only opening a new canvas gets past it.
 - Replace `Math.random` with a seeded generator to make test data repeatable.
 - Pass `timeout_ms` to scripts that wait.
 - Navigating ends a script: navigate with `navigate_page`, then continue in a new script.
@@ -51,7 +51,7 @@ For refactors, a side-by-side run proves behaviour unchanged:
 
 1. `git archive --format=tar -o old.tar <commit> bingo`, then unpack it in a temp folder outside the repo.
 2. Serve it with `serve.py --root <temp folder> --port 8711` beside the working copy on 8710.
-3. Run the same scripts on both and compare page text, button states and the `fake-firestore` contents, with times masked.
+3. Run the same scripts on both and compare page text, button states and the `fake-firestore` contents, with times masked. For a look that must not change, compare screenshots and each element's computed styles, pseudo-elements included; `color-mix()` colours serialise as `color(srgb ...)` or `oklab(...)` rather than `rgba(...)`, so compare their values, not their text.
 
 Node imports `bingo/scripts/domain/*.js` directly, so pure logic can be compared against the old commit's functions without a browser.
 

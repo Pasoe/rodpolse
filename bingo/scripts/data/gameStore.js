@@ -5,9 +5,10 @@ import { connectFirestore } from "./firebase.js";
 // The only code that knows how a Game is stored in Firestore.
 //
 // The Game document games/<gameId> holds { title, freeSquare, items, instantBingoItems, seed, status, round, seats,
-// createdBy, createdAt, schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from, the
-// Game Status, the current Round, the next free Seat, and who created the Game and when. The live Game has no createdBy
-// or createdAt, as it was made before phase 3.
+// createdBy, createdAt, schemaVersion, skin }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from,
+// the Game Status, the current Round, the next free Seat, who created the Game and when, and its Skin: a copy of the
+// picked Skin's { name, colors, headingFont, bodyFont, garland }, or none for the default Skin. The live Game has no
+// createdBy or createdAt, as it was made before phase 3, and no skin.
 //
 // Each Player has a document games/<gameId>/players/<player>, keyed by the name of the Account that Joined, or by the
 // initials of Players from before Accounts. The Player keyed by an Account's name is that Account's. It holds { seat,
@@ -202,7 +203,8 @@ export function toGame(data) {
 		round: data.round ?? 0,
 		seats: data.seats ?? 0,
 		createdBy: data.createdBy ?? null,
-		createdAt: toMillis(data.createdAt)
+		createdAt: toMillis(data.createdAt),
+		skin: data.skin ?? null
 	};
 }
 

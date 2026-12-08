@@ -17,8 +17,8 @@ Bingo for team parties. Squares hold things that might happen at the party, not 
 | 4. Open to everyone | Done | [phases/4-open-to-everyone.md](phases/4-open-to-everyone.md) |
 | 5. Accounts | Done | [phases/5-accounts.md](phases/5-accounts.md) |
 | 6. Players by name | Done | [phases/6-players-by-name.md](phases/6-players-by-name.md) |
-| 7. Played Games | Done | [phases/7-played-games.md](phases/7-played-games.md) |
-| 8. Skins | Next | [phases/8-skins.md](phases/8-skins.md) |
+| 7. Played Games | Done (`fd416ae`) | [phases/7-played-games.md](phases/7-played-games.md) |
+| 8. Skins | Done | [phases/8-skins.md](phases/8-skins.md) |
 
 Later, unplanned: configurable Card size and Milestones, real deletion of Games, a per-Game join password.
 
