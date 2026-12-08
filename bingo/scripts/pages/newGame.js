@@ -1,24 +1,30 @@
 import { connectBosses } from "../data/bosses.js";
 import { connectGames } from "../data/games.js";
-import { canCreateGame } from "../domain/permissions.js";
+import { loadTemplates } from "../data/templates.js";
 import { bossUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
 import { createGameForm } from "../ui/gameForm.js";
-import { askPassword } from "../ui/passwordForm.js";
 
-// Create Game, /bingo/new/: only the Big Boss until phase 4. Asks for the Big Boss Password unless this device is
-// already the Big Boss. The new Game starts as a Draft, with this device as its Boss, and opens on its Boss page, where
-// the Pools can still be edited until it is started. Pools can be copied from an existing Game.
+// Create Game, /bingo/new/: any device creates Games. The new Game starts as a Draft, with this device as its first
+// Boss, and opens on its Boss page, where the Pools can still be edited until it is started. Pools can be copied from a
+// Template or from a Game this device is a Boss of; the Big Boss can copy from any Game.
 export async function initNewGame() {
 	document.title = "Create Game";
 	document.body.classList.add("boss");
-	const bosses = await connectBosses();
-	if (!canCreateGame({ isBigBoss: await bosses.isBigBoss() })) {
-		await askPassword("Big Boss Password", (password) => bosses.unlockBigBoss(password),
-			"Only the Big Boss creates Games.");
-	}
-	const games = await connectGames();
-	const existing = await games.listAll();
+	const [bosses, games] = await Promise.all([connectBosses(), connectGames()]);
+	const isBigBoss = await bosses.isBigBoss();
+	const logAndSkip = (error) => {
+		console.error(error);
+		return [];
+	};
+	const [templates, existing] = await Promise.all([
+		loadTemplates().catch(logAndSkip),
+		(isBigBoss ? games.listAll() : games.listMine()).catch(logAndSkip)
+	]);
+	const sources = new Map([
+		...templates.map((template) => [`template:${template.id}`, template]),
+		...existing.map(({ id, game }) => [`game:${id}`, game])
+	]);
 
 	const header = element("header", "header");
 	header.append(element("h1", "player", "Create Game"));
@@ -26,13 +32,23 @@ export async function initNewGame() {
 	const copyFrom = element("select");
 	copyFrom.id = "copy-from";
 	copyFrom.append(element("option", "", "Copy the Pools from…"));
-	existing.forEach(({ id, game }) => {
-		const option = element("option", "", game.title || id);
-		option.value = id;
-		copyFrom.append(option);
-	});
+	const group = (label, entries) => {
+		if (!entries.length) {
+			return;
+		}
+		const optgroup = element("optgroup");
+		optgroup.label = label;
+		entries.forEach(([value, text]) => {
+			const option = element("option", "", text);
+			option.value = value;
+			optgroup.append(option);
+		});
+		copyFrom.append(optgroup);
+	};
+	group("Templates", templates.map((template) => [`template:${template.id}`, template.title]));
+	group("Games", existing.map(({ id, game }) => [`game:${id}`, game.title || id]));
 	copyFrom.value = "";
-	const copyLabel = element("label", "visually-hidden", "Copy the Pools from a Game");
+	const copyLabel = element("label", "visually-hidden", "Copy the Pools from a Template or a Game");
 	copyLabel.htmlFor = copyFrom.id;
 	const gameForm = createGameForm();
 	const passwordLabel = element("label", "", "Boss Password, for the Bosses who will run the Game");
@@ -48,7 +64,7 @@ export async function initNewGame() {
 	gameForm.focus();
 
 	copyFrom.addEventListener("change", () => {
-		const source = existing.find(({ id }) => id === copyFrom.value)?.game;
+		const source = sources.get(copyFrom.value);
 		if (source) {
 			gameForm.fill({ freeSquare: source.freeSquare, items: source.items, instantBingoItems: source.instantBingoItems });
 		}

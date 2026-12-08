@@ -719,6 +719,19 @@ summary.leaderboard-title {
 	text-decoration: none;
 }
 
+.my-games {
+	margin-top: 32px;
+}
+
+.my-games .leaderboard-title,
+.bosses .leaderboard-title {
+	margin-bottom: 12px;
+}
+
+.bosses {
+	margin-top: 24px;
+}
+
 /* ---------- Game setup ---------- */
 
 .game-editor {

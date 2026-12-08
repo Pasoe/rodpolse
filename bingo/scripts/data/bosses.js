@@ -3,12 +3,13 @@ import { connectFirestore } from "./firebase.js";
 // Bosses unlock with passwords, checked by firestore.rules against hashes no client can read:
 // - games/<gameId>/secrets/boss { keyHash } holds the hash of a Game's Boss Password.
 // - secrets/bigBoss { keyHash } holds the hash of the Big Boss Password, created by hand in the Firebase console.
-// Unlocking writes games/<gameId>/bosses/<uid> { uid, keyHash } or bigBosses/<uid> { keyHash } with the hash of what
-// was typed, which the rules allow only if it matches. The document then marks this device as a Boss for good.
+// Unlocking writes games/<gameId>/bosses/<uid> { uid, keyHash, unlockedAt } or bigBosses/<uid> { keyHash } with the
+// hash of what was typed, which the rules allow only if it matches. The document then marks this device as a Boss until
+// a Boss of the Game removes it. Unlocks from before phase 4 have no unlockedAt.
 // The hash prefixes must match set-password.ps1.
 export async function connectBosses() {
 	const { firestore, db, uid } = await connectFirestore();
-	const bossDoc = (gameId) => firestore.doc(db, "games", gameId, "bosses", uid);
+	const bossDoc = (gameId, bossUid = uid) => firestore.doc(db, "games", gameId, "bosses", bossUid);
 	const bigBossDoc = firestore.doc(db, "bigBosses", uid);
 
 	// Writes an unlock document, resolving to false if the rules refuse it, which means the password was wrong.
@@ -39,7 +40,7 @@ export async function connectBosses() {
 
 		// Resolves to whether the Boss Password was right.
 		async unlockGame(gameId, password) {
-			return unlock(bossDoc(gameId), { uid, keyHash: await bossKeyHash(gameId, password) });
+			return unlock(bossDoc(gameId), { uid, keyHash: await bossKeyHash(gameId, password), unlockedAt: firestore.serverTimestamp() });
 		},
 
 		// Resolves to whether the Big Boss Password was right.
@@ -52,6 +53,23 @@ export async function connectBosses() {
 		async setBossPassword(gameId, password) {
 			const keyHash = await bossKeyHash(gameId, password);
 			await firestore.setDoc(firestore.doc(db, "games", gameId, "secrets", "boss"), { keyHash });
+		},
+
+		// Calls onChange with the Game's Bosses, [{ uid, unlockedAt }] oldest first, now and whenever they change. Only
+		// a Boss of the Game or the Big Boss may; a device removed meanwhile gets onError instead.
+		watchBosses(gameId, onChange, onError) {
+			return firestore.onSnapshot(firestore.collection(db, "games", gameId, "bosses"), (snapshot) => {
+				const list = snapshot.docs.map((doc) => {
+					const data = doc.data({ serverTimestamps: "estimate" });
+					return { uid: doc.id, unlockedAt: typeof data.unlockedAt?.toMillis === "function" ? data.unlockedAt.toMillis() : null };
+				});
+				onChange(list.sort((a, b) => (a.unlockedAt ?? 0) - (b.unlockedAt ?? 0)));
+			}, onError);
+		},
+
+		// Takes the Boss controls from a device, which can unlock again with the Boss Password.
+		removeBoss(gameId, bossUid) {
+			return firestore.deleteDoc(bossDoc(gameId, bossUid));
 		}
 	};
 }

@@ -79,7 +79,15 @@ function applyUpdate(store, ref, data) {
 }
 
 function snapshotOf(store, ref) {
-	return { id: ref.id, exists: () => ref.path in store, data: () => store[ref.path] && clone(store[ref.path]) };
+	return { id: ref.id, ref: refOf(ref.path), exists: () => ref.path in store, data: () => store[ref.path] && clone(store[ref.path]) };
+}
+
+// A document reference with its parents, so ref.parent.parent is the document a subcollection belongs to.
+function refOf(path) {
+	const segments = path.split("/");
+	const collectionPath = segments.slice(0, -1).join("/");
+	const parentDoc = segments.length > 2 ? refOf(segments.slice(0, -2).join("/")) : null;
+	return { type: "doc", path, id: segments.at(-1), parent: { type: "collection", path: collectionPath, id: segments.at(-2), parent: parentDoc } };
 }
 
 function clone(value) {
@@ -121,10 +129,16 @@ export function collection(parent, ...segments) {
 	return { type: "collection", path };
 }
 
+// Every collection with this ID, wherever it is nested.
+export function collectionGroup(db, id) {
+	return { type: "collectionGroup", id };
+}
+
 // Queries support where() with "==" and "in", and orderBy(), which leaves out documents without the field, as Firestore
-// does. Firestore also needs a composite index for some queries; the fake doesn't.
+// does. Firestore also needs a composite index for some queries, and a collection-group index for where() on a
+// collection group; the fake doesn't.
 export function query(ref, ...constraints) {
-	return { type: "collection", path: ref.path, constraints: [...(ref.constraints ?? []), ...constraints] };
+	return { ...ref, constraints: [...(ref.constraints ?? []), ...constraints] };
 }
 
 export function where(field, op, value) {
@@ -139,11 +153,13 @@ export function orderBy(field, direction = "asc") {
 }
 
 function queryDocs(store, ref) {
-	const prefix = `${ref.path}/`;
+	const isInQuery = ref.type === "collectionGroup"
+		? (path) => path.split("/").at(-2) === ref.id
+		: (path) => path.startsWith(`${ref.path}/`) && !path.slice(ref.path.length + 1).includes("/");
 	let docs = Object.keys(store)
-		.filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
+		.filter(isInQuery)
 		.sort()
-		.map((path) => ({ id: path.slice(prefix.length), data: store[path] }));
+		.map((path) => ({ path, data: store[path] }));
 	for (const constraint of ref.constraints ?? []) {
 		if (constraint.kind === "where") {
 			const { field, op, value } = constraint;
@@ -164,7 +180,7 @@ function queryDocs(store, ref) {
 		}
 		return 0;
 	});
-	return docs.map(({ id, data }) => ({ id, exists: () => true, data: () => clone(data) }));
+	return docs.map(({ path, data }) => ({ id: path.split("/").at(-1), ref: refOf(path), exists: () => true, data: () => clone(data) }));
 }
 
 export function serverTimestamp() {
@@ -208,6 +224,13 @@ export async function getDocs(ref) {
 export async function setDoc(ref, data, options) {
 	const store = load();
 	apply(store, ref, data, options);
+	save(store);
+	notify();
+}
+
+export async function deleteDoc(ref) {
+	const store = load();
+	delete store[ref.path];
 	save(store);
 	notify();
 }

@@ -1,11 +1,9 @@
 import { connectBosses } from "../data/bosses.js";
 import { connectGames } from "../data/games.js";
-import { STATUS } from "../domain/game.js";
-import { bossUrl, newGameUrl, playUrl } from "../routes.js";
+import { newGameUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
+import { bossGameEntry } from "../ui/gameList.js";
 import { askPassword } from "../ui/passwordForm.js";
-
-const STATUS_TEXT = { [STATUS.draft]: "Draft", [STATUS.running]: "Running", [STATUS.ended]: "Ended", [STATUS.archived]: "Archived" };
 
 // The Big Boss page, /bingo/boss/ without a Game. Asks for the Big Boss Password unless this device is already the
 // Big Boss, then lists every Game, Archived ones included, with its Boss page, its Game link and a way to set its Boss
@@ -45,16 +43,11 @@ export async function initBigBoss() {
 	const games = await (await connectGames()).listAll();
 	note.textContent = games.length ? "" : "There are no Games yet.";
 	list.replaceChildren(...games.map(({ id, game }) => {
-		const title = game.title || id;
-		const bossLink = element("a", "", title);
-		bossLink.href = bossUrl(id);
-		const playLink = element("a", "", "Game link");
-		playLink.href = playUrl(id);
 		const passwordButton = element("button", "reset", "Set Boss Password");
 		passwordButton.type = "button";
-		passwordButton.addEventListener("click", () => setPassword(id, title));
-		const item = element("li", "game-entry");
-		item.append(bossLink, element("span", "game-status", STATUS_TEXT[game.status] ?? game.status), playLink, passwordButton);
+		passwordButton.addEventListener("click", () => setPassword(id, game.title || id));
+		const item = bossGameEntry(id, game);
+		item.append(passwordButton);
 		return item;
 	}));
 }

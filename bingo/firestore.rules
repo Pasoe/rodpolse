@@ -28,9 +28,9 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/games/$(game)/bosses/$(request.auth.uid)) || isBigBoss();
     }
 
-    // Who may create a Game: the Big Boss until phase 4, then any signed-in device.
+    // Who may create a Game: any signed-in device. Mirrored by scripts/domain/permissions.js.
     function canCreateGame() {
-      return isBigBoss();
+      return signedIn();
     }
 
     // A secret or an unlock: only a SHA-256 hex hash, plus the uid for bosses.
@@ -130,24 +130,38 @@ service cloud.firestore {
       }
     }
 
-    // A Game's Boss Password, set by a Boss of the Game or the Big Boss.
+    // A Game's Boss Password, set by a Boss of the Game or the Big Boss, or by its creator in the batch that creates
+    // the Game, before they are its Boss.
     match /games/{game}/secrets/{secret} {
       allow read: if false;
       allow create, update: if signedIn()
         && secret == 'boss'
         && isKeyHash(request.resource.data, ['keyHash'])
-        && canManage(game);
+        && (isCreatingGame() || canManage(game));
+
+      function isCreatingGame() {
+        return !exists(gamePath(game)) && getAfter(gamePath(game)).data.createdBy == request.auth.uid;
+      }
     }
 
     // Unlocking a Game: the hash of what was typed must match its secrets/boss. getAfter() also sees a secrets/boss
-    // written in the same batch, as when a Game is created.
+    // written in the same batch, as when a Game is created. unlockedAt is optional, as code from before phase 4
+    // doesn't send it. A Game's Bosses see and remove each other; a removed Boss can unlock again with the password.
     match /games/{game}/bosses/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
+      allow get: if signedIn() && (request.auth.uid == uid || canManage(game));
+      allow list: if signedIn() && canManage(game);
       allow create: if signedIn()
         && request.auth.uid == uid
-        && isKeyHash(request.resource.data, ['uid', 'keyHash'])
+        && isKeyHash(request.resource.data, ['uid', 'keyHash', 'unlockedAt'])
         && request.resource.data.uid == uid
+        && request.resource.data.get('unlockedAt', request.time) == request.time
         && request.resource.data.keyHash == getAfter(/databases/$(database)/documents/games/$(game)/secrets/boss).data.keyHash;
+      allow delete: if signedIn() && canManage(game);
+    }
+
+    // My Games: a device finds the Games it is a Boss of by a collection-group query on bosses filtered by its uid.
+    match /{path=**}/bosses/{uid} {
+      allow list: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     match /games/{game}/players/{player} {

@@ -41,7 +41,8 @@ export async function initBoss(gameId) {
 		showMessage("There is no Game at this link.");
 		return;
 	}
-	if (!canManage(await bosses.roleIn(gameId))) {
+	const role = await bosses.roleIn(gameId);
+	if (!canManage(role)) {
 		await askPassword("Boss Password", (password) => bosses.unlockGame(gameId, password),
 			"If this Game has no Boss Password yet, ask the Big Boss to set one.");
 	}
@@ -83,7 +84,13 @@ export async function initBoss(gameId) {
 	const addTestData = element("button", "boss-action test-data", "Add test data");
 	const testNote = element("p", "boss-note");
 	testNote.setAttribute("role", "status");
-	app.replaceChildren(header, gameLink, controls, note, board, addTestData, testNote, editor);
+	// The devices that are Bosses of the Game, each with a button to remove it.
+	const bossSection = element("section", "bosses");
+	const bossList = element("ul", "game-list");
+	const bossNote = element("p", "boss-note", "Loading…");
+	bossNote.setAttribute("role", "status");
+	bossSection.append(element("h2", "leaderboard-title", "Bosses"), bossList, bossNote);
+	app.replaceChildren(header, gameLink, controls, note, board, addTestData, testNote, editor, bossSection);
 	const buttons = [endOrResume, resetGame, archive, addTestData, save];
 	buttons.forEach((button) => {
 		button.type = "button";
@@ -276,22 +283,84 @@ export async function initBoss(gameId) {
 		list.hidden = false;
 	};
 
-	store.watchGame((latestGame) => {
+	const unsubscribers = [];
+
+	// A removed Boss loses the controls: the rules refuse its reads, or, where they don't apply, it leaves the list.
+	const loseControls = () => {
+		unsubscribers.forEach((unsubscribe) => unsubscribe());
+		showMessage("This device is no longer a Boss of this Game. Reload to unlock it again with the Boss Password.");
+	};
+
+	let bossesList = null;
+	const renderBosses = () => {
+		if (bossesList === null) {
+			return;
+		}
+		bossList.replaceChildren(...bossesList.map((boss) => {
+			const item = element("li", "game-entry");
+			const tags = [boss.uid === bosses.uid && "this device", boss.uid === game?.createdBy && "creator"].filter(Boolean);
+			const name = `Device ${boss.uid.slice(0, 6)}${tags.length ? ` (${tags.join(", ")})` : ""}`;
+			const since = boss.unlockedAt === null ? "" : new Date(boss.unlockedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+			const remove = element("button", "reset", "Remove");
+			remove.type = "button";
+			remove.addEventListener("click", async () => {
+				const isSelf = boss.uid === bosses.uid;
+				const question = isSelf
+					? "Remove this device as a Boss? It loses the Boss controls, but can unlock again with the Boss Password."
+					: `Remove device ${boss.uid.slice(0, 6)} as a Boss? It loses the Boss controls, but can unlock again with the Boss Password.`;
+				if (!confirm(question)) {
+					return;
+				}
+				bossNote.textContent = "Working…";
+				try {
+					await bosses.removeBoss(gameId, boss.uid);
+					bossNote.textContent = isSelf ? "" : `Removed device ${boss.uid.slice(0, 6)}.`;
+				} catch (error) {
+					bossNote.textContent = `Could not remove the Boss: ${error.message}`;
+				}
+			});
+			item.append(element("span", "", name), element("span", "game-status", since), remove);
+			return item;
+		}));
+		if (!bossesList.length) {
+			bossNote.textContent = "No device has unlocked this Game.";
+		} else if (bossNote.textContent === "Loading…") {
+			bossNote.textContent = "";
+		}
+	};
+
+	unsubscribers.push(bosses.watchBosses(gameId, (latestBosses) => {
+		if (!role.isBigBoss && !latestBosses.some((boss) => boss.uid === bosses.uid)) {
+			loseControls();
+			return;
+		}
+		bossesList = latestBosses;
+		renderBosses();
+	}, (error) => {
+		if (error.code === "permission-denied" && !role.isBigBoss) {
+			loseControls();
+			return;
+		}
+		bossNote.textContent = `The Bosses are unavailable: ${error.message}`;
+	}));
+
+	unsubscribers.push(store.watchGame((latestGame) => {
 		game = latestGame;
 		render();
+		renderBosses();
 	}, (error) => {
 		gameState.textContent = `The game is unavailable: ${error.message}`;
 		buttons.forEach((button) => {
 			button.disabled = true;
 		});
-	});
+	}));
 
-	store.watchPlayers((latestPlayers) => {
+	unsubscribers.push(store.watchPlayers((latestPlayers) => {
 		players = latestPlayers;
 		render();
 	}, (error) => {
 		status.textContent = `The Players are unavailable: ${error.message}`;
 		status.hidden = false;
 		list.hidden = true;
-	});
+	}));
 }

@@ -7,7 +7,7 @@ export function canManage(role) {
 	return Boolean(role.isBoss || role.isBigBoss);
 }
 
-// Only the Big Boss creates Games until phase 4 opens it to every device.
-export function canCreateGame(role) {
-	return Boolean(role.isBigBoss);
+// Any device creates Games, as every device is signed in, and becomes their first Boss.
+export function canCreateGame() {
+	return true;
 }

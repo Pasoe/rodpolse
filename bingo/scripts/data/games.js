@@ -24,8 +24,20 @@ export async function connectGames() {
 		// Every Game, Archived included, newest first, and those from before phase 3 (without createdAt) last. Only the
 		// Big Boss may list unlisted Games.
 		async listAll() {
-			const all = await listOf(games);
-			return all.sort((a, b) => (b.game.createdAt ?? 0) - (a.game.createdAt ?? 0));
+			return newestFirst(await listOf(games));
+		},
+
+		// My Games: those this device is a Boss of, Drafts and Archived included, newest first. Firestore needs a
+		// collection-group index on bosses.uid for this query; until it has one, the query fails with a link that
+		// creates it.
+		async listMine() {
+			const unlocks = await firestore.getDocs(firestore.query(firestore.collectionGroup(db, "bosses"), firestore.where("uid", "==", uid)));
+			const mine = await Promise.all(unlocks.docs.map(async (unlock) => {
+				const gameDoc = unlock.ref.parent.parent;
+				const game = toGame((await firestore.getDoc(gameDoc)).data({ serverTimestamps: "estimate" }));
+				return game && { id: gameDoc.id, game };
+			}));
+			return newestFirst(mine.filter(Boolean));
 		},
 
 		// Creates a Draft Game with a new ID and seed, sets its Boss Password, and makes this device its Boss, all in
@@ -45,11 +57,16 @@ export async function connectGames() {
 				schemaVersion: 1
 			});
 			batch.set(firestore.doc(gameDoc, "secrets", "boss"), { keyHash });
-			batch.set(firestore.doc(gameDoc, "bosses", uid), { uid, keyHash });
+			batch.set(firestore.doc(gameDoc, "bosses", uid), { uid, keyHash, unlockedAt: firestore.serverTimestamp() });
 			await batch.commit();
 			return gameDoc.id;
 		}
 	};
+}
+
+// Games from before phase 3 have no createdAt, and go last.
+function newestFirst(list) {
+	return list.sort((a, b) => (b.game.createdAt ?? 0) - (a.game.createdAt ?? 0));
 }
 
 // 128 random bits as hex, which every Card of the Game is dealt from.

@@ -30,8 +30,14 @@ A Game shown in the Lobby. Other Games are unlisted: reachable only through thei
 _Avoid_: public
 
 **Lobby**:
-The start page, `/bingo/`, listing the Games anyone can Join: the live Christmas Game first, then every Listed Game that is Running or Ended, newest first.
+The start page, `/bingo/`, listing the Games anyone can Join: the live Christmas Game first, then every Listed Game that is Running or Ended, newest first. Below them, My Games and Create Game.
 _Avoid_: home, index
+
+**My Games**:
+The Games this device is a Boss of, in the Lobby, each linking to its Boss page.
+
+**Template**:
+A ready-made Item Pool, Instant Bingo Pool and Free Square that Create Game can copy into a new Game, like Christmas speech.
 
 **Round**:
 One play-through of a Game. Resetting the game starts the next Round: every Card is cleared, and Scores from older Rounds no longer count.
@@ -53,14 +59,14 @@ _Avoid_: user, participant
 The Players of a Game, by their initials, in Seat order.
 
 **Boss**:
-A person running a Game, who can edit and Start it, End, resume, Reset and Archive it, and Reset and Release its Players. A Game can have several Bosses: anyone who unlocks its Boss page.
+Anyone running a Game, who can edit and Start it, End, resume, Reset and Archive it, Reset and Release its Players, and remove its other Bosses. Whoever creates a Game is its first Boss; anyone who unlocks its Boss page with the Boss Password becomes another. A removed Boss can unlock again with the Boss Password.
 _Avoid_: admin
 
 **Boss Password**:
-The word, one per Game, that unlocks that Game's Boss page. A device stays unlocked once the password is right, even after the Boss Password changes.
+The word, one per Game, that unlocks that Game's Boss page. A device stays unlocked once the password is right, even after the Boss Password changes, until another Boss removes it.
 
 **Big Boss**:
-The site owner, who is a Boss of every Game, creates Games and sets their Boss Passwords. Until phase 4 only the Big Boss creates Games.
+The site owner, who is a Boss of every Game, sees every Game on the Big Boss page and sets their Boss Passwords.
 
 **Big Boss Password**:
 The word that unlocks the Big Boss page and makes a device the Big Boss.
