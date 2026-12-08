@@ -250,8 +250,8 @@ export async function initBoss(gameId) {
 		}
 		title.textContent = game?.title ?? "";
 		document.title = game?.title ? `Boss – ${game.title}` : "Boss";
-		if (!game?.isMigrated) {
-			gameState.textContent = game ? "This Game isn't ready yet." : "There is no Game at this link.";
+		if (!game) {
+			gameState.textContent = "There is no Game at this link.";
 			buttons.forEach((button) => {
 				button.disabled = true;
 			});
@@ -313,7 +313,7 @@ export async function initBoss(gameId) {
 			const tags = [boss.uid === bosses.uid && "you", boss.uid === game?.createdBy && "creator"].filter(Boolean);
 			const bossName = nameOf(boss.uid);
 			const name = `${bossName}${tags.length ? ` (${tags.join(", ")})` : ""}`;
-			const since = boss.unlockedAt === null ? "" : new Date(boss.unlockedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+			const since = new Date(boss.unlockedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 			const remove = element("button", "reset", "Remove");
 			remove.type = "button";
 			remove.addEventListener("click", async () => {

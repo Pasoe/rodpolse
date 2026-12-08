@@ -49,7 +49,7 @@ before(async () => {
 
 after(() => env.cleanup());
 
-// A Running Game in Round 1 with two Players: alice holding alice's uid, bob holding carol's. And a Draft.
+// A Running Game in Round 1 with two Players, alice and bob. And a Draft.
 beforeEach(async () => {
 	await env.clearFirestore();
 	await env.withSecurityRulesDisabled(async (context) => {
@@ -65,9 +65,9 @@ beforeEach(async () => {
 			await setDoc(doc(db, "games", gameId, "bosses", CREATOR), { uid: CREATOR, keyHash: bossHash(gameId, BOSS_PASSWORD), unlockedAt: Timestamp.now() });
 		}
 		await setDoc(doc(db, "games", GAME, "players", ALICE), {
-			uid: ALICE, score: 1, seat: 0, round: 1, joinedAt: Timestamp.now(), resets: 0, card: { round: 1, items: ["a"], instantBingo: false }
+			score: 1, seat: 0, round: 1, joinedAt: Timestamp.now(), resets: 0, card: { round: 1, items: ["a"], instantBingo: false }
 		});
-		await setDoc(doc(db, "games", GAME, "players", BOB), { uid: CAROL, score: 0, seat: 1, round: 1 });
+		await setDoc(doc(db, "games", GAME, "players", BOB), { score: 0, seat: 1, round: 1 });
 		await setDoc(doc(db, "users", ALICE), { name: ALICE, createdAt: Timestamp.now() });
 		await setDoc(doc(db, "secrets", "bigBoss"), { keyHash: bigBossHash(BIG_BOSS_PASSWORD) });
 		await setDoc(doc(db, "bigBosses", BIG), { keyHash: bigBossHash(BIG_BOSS_PASSWORD) });
@@ -105,7 +105,7 @@ const createGame = (db, uid, change = (data) => data) => {
 // The transaction Join runs.
 const join = (db, player, change = (data) => data, gameId = GAME) => runTransaction(db, async (transaction) => {
 	const game = (await transaction.get(gameDoc(db, gameId))).data();
-	transaction.set(playerDoc(db, player, gameId), change({ score: 0, seat: game.seats, round: game.round, joinedAt: serverTimestamp(), uid: db.uid }));
+	transaction.set(playerDoc(db, player, gameId), change({ score: 0, seat: game.seats, round: game.round, joinedAt: serverTimestamp() }));
 	transaction.update(gameDoc(db, gameId), { seats: game.seats + 1 });
 });
 
@@ -250,8 +250,8 @@ describe("Secrets and unlocks", () => {
 		await assertSucceeds(unlock(BOB, BOB, BOSS_PASSWORD));
 	});
 
-	test("unlocks from before phase 4 have no unlockedAt", async () => {
-		await assertSucceeds(setDoc(bossDoc(as(BOB), BOB), { uid: BOB, keyHash: bossHash(GAME, BOSS_PASSWORD) }));
+	test("an unlock without unlockedAt is refused", async () => {
+		await assertFails(setDoc(bossDoc(as(BOB), BOB), { uid: BOB, keyHash: bossHash(GAME, BOSS_PASSWORD) }));
 	});
 
 	test("unlocking as the Big Boss needs the Big Boss Password", async () => {
@@ -290,17 +290,13 @@ describe("Players", () => {
 	});
 
 	test("Join takes the next Seat in the current Round, under the Account's name", async () => {
-		await assertSucceeds(join(db(CAROL), CAROL, ({ uid, ...data }) => data));
-	});
-
-	test("Join from code before phase 6 also sends the Account's own uid", async () => {
 		await assertSucceeds(join(db(CAROL), CAROL));
 	});
 
 	test("Join is refused with a wrong Seat, Round, uid or name, a Card, or outside Running", async () => {
 		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, seat: 5 })));
 		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, round: 0 })));
-		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, uid: ALICE })));
+		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, uid: CAROL })));
 		await assertFails(join(db(CAROL), "cc"));
 		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, ...card() })));
 		await assertFails(join(db(CAROL), CAROL, (data) => data, DRAFT));
@@ -316,7 +312,7 @@ describe("Players", () => {
 		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), { joinedAt: serverTimestamp() }));
 	});
 
-	test("nobody changes a Player's uid", async () => {
+	test("nobody adds a uid to a Player", async () => {
 		await assertFails(updateDoc(playerDoc(as(BOB), BOB), { uid: BOB }));
 		await assertFails(updateDoc(playerDoc(as(CAROL), BOB), { uid: ALICE }));
 		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), { uid: BOB }));
@@ -333,11 +329,7 @@ describe("Players", () => {
 		await assertFails(updateDoc(playerDoc(as(ALICE), ALICE), card()));
 	});
 
-	test("the Account named like the Player Ticks also when the stored uid is another's", async () => {
-		await assertSucceeds(updateDoc(playerDoc(as(BOB), BOB), card()));
-	});
-
-	test("nobody else Ticks, not even a Boss or the Account whose uid the Player holds", async () => {
+	test("nobody else Ticks, not even a Boss", async () => {
 		await assertFails(updateDoc(playerDoc(as(BOB), ALICE), card()));
 		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), card()));
 		await assertFails(updateDoc(playerDoc(as(CAROL), BOB), card()));
@@ -352,12 +344,12 @@ describe("Players", () => {
 		await assertFails(updateDoc(playerDoc(as(ALICE), ALICE), { ...card(), score: 3 }));
 	});
 
-	test("the Account named like the Player publishes the Score while Running, in the current Round, whatever uid it holds", async () => {
+	test("the Account named like the Player publishes the Score while Running, in the current Round", async () => {
 		await assertSucceeds(setDoc(playerDoc(as(ALICE), ALICE), score(), { merge: true }));
 		await assertSucceeds(setDoc(playerDoc(as(BOB), BOB), score(), { merge: true }));
 	});
 
-	test("nobody else publishes a Player's Score, not even the Account whose uid it holds", async () => {
+	test("nobody else publishes a Player's Score", async () => {
 		await assertFails(setDoc(playerDoc(as(BOB), ALICE), score(), { merge: true }));
 		await assertFails(setDoc(playerDoc(as(CAROL), BOB), score(), { merge: true }));
 	});
@@ -390,10 +382,5 @@ describe("Players", () => {
 	test("a Reset must delete the Card", async () => {
 		const { card: _, ...keepCard } = resetWrite();
 		await assertFails(setDoc(playerDoc(as(CREATOR), ALICE), keepCard, { merge: true }));
-	});
-
-	test("a Reset doesn't touch uid", async () => {
-		await assertFails(setDoc(playerDoc(as(CREATOR), ALICE), resetWrite({ uid: deleteField() }), { merge: true }));
-		await assertFails(setDoc(playerDoc(as(CREATOR), ALICE), resetWrite({ uid: BOB }), { merge: true }));
 	});
 });

@@ -1,4 +1,4 @@
-import { STATUS } from "../domain/game.js";
+import { LOBBY_STATUSES, STATUS } from "../domain/game.js";
 import { bossKeyHash } from "./bosses.js";
 import { connectFirestore } from "./firebase.js";
 import { toGame } from "./gameStore.js";
@@ -16,7 +16,7 @@ export async function connectGames() {
 		// for this query; until it has one, the query fails with a link that creates it.
 		listLobby() {
 			return listOf(firestore.query(games,
-				firestore.where("status", "in", [STATUS.running, STATUS.ended]),
+				firestore.where("status", "in", LOBBY_STATUSES),
 				firestore.orderBy("createdAt", "desc")));
 		},
 

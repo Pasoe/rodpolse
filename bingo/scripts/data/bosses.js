@@ -1,11 +1,12 @@
 import { connectFirestore } from "./firebase.js";
+import { toMillis } from "./gameStore.js";
 
 // Bosses unlock with passwords, checked by firestore.rules against hashes no client can read:
 // - games/<gameId>/secrets/boss { keyHash } holds the hash of a Game's Boss Password.
 // - secrets/bigBoss { keyHash } holds the hash of the Big Boss Password, created by hand in the Firebase console.
 // Unlocking writes games/<gameId>/bosses/<uid> { uid, keyHash, unlockedAt } or bigBosses/<uid> { keyHash } with the
 // hash of what was typed, which the rules allow only if it matches. The document then marks this Account as a Boss until
-// a Boss of the Game removes it. Unlocks from before phase 4 have no unlockedAt.
+// a Boss of the Game removes it.
 // The hash prefixes must match set-password.ps1.
 export async function connectBosses() {
 	const { firestore, db, uid } = await connectFirestore();
@@ -60,10 +61,9 @@ export async function connectBosses() {
 		watchBosses(gameId, onChange, onError) {
 			return firestore.onSnapshot(firestore.collection(db, "games", gameId, "bosses"), (snapshot) => {
 				const list = snapshot.docs.map((doc) => {
-					const data = doc.data({ serverTimestamps: "estimate" });
-					return { uid: doc.id, unlockedAt: typeof data.unlockedAt?.toMillis === "function" ? data.unlockedAt.toMillis() : null };
+					return { uid: doc.id, unlockedAt: toMillis(doc.data({ serverTimestamps: "estimate" }).unlockedAt) };
 				});
-				onChange(list.sort((a, b) => (a.unlockedAt ?? 0) - (b.unlockedAt ?? 0)));
+				onChange(list.sort((a, b) => a.unlockedAt - b.unlockedAt));
 			}, onError);
 		},
 

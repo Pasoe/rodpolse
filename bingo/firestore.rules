@@ -105,8 +105,7 @@ service cloud.firestore {
       function isStatusChange() {
         let stored = resource.data;
         let updated = request.resource.data;
-        return 'schemaVersion' in stored
-          && updated.diff(stored).affectedKeys().hasOnly(['status'])
+        return updated.diff(stored).affectedKeys().hasOnly(['status'])
           && ((stored.status == 'draft' && updated.status == 'running')
             || (stored.status == 'running' && updated.status == 'ended')
             || (stored.status == 'ended' && updated.status in ['running', 'archived']));
@@ -116,8 +115,7 @@ service cloud.firestore {
       function isResetGame() {
         let stored = resource.data;
         let updated = request.resource.data;
-        return 'schemaVersion' in stored
-          && updated.diff(stored).affectedKeys().hasOnly(['round', 'status'])
+        return updated.diff(stored).affectedKeys().hasOnly(['round', 'status'])
           && updated.round == stored.round + 1
           && updated.status == 'running'
           && stored.status in ['running', 'ended'];
@@ -128,8 +126,7 @@ service cloud.firestore {
         let stored = resource.data;
         let updated = request.resource.data;
         let changed = updated.diff(stored).affectedKeys();
-        return 'schemaVersion' in stored
-          && (changed.hasOnly(['title'])
+        return (changed.hasOnly(['title'])
             || (stored.status == 'draft' && changed.hasOnly(['title', 'items', 'instantBingoItems', 'freeSquare'])))
           && updated.title is string
           && updated.items is list
@@ -142,8 +139,7 @@ service cloud.firestore {
       function isSeatTaken() {
         let stored = resource.data;
         let updated = request.resource.data;
-        return 'schemaVersion' in stored
-          && updated.diff(stored).affectedKeys().hasOnly(['seats'])
+        return updated.diff(stored).affectedKeys().hasOnly(['seats'])
           && updated.seats == stored.seats + 1;
       }
     }
@@ -163,8 +159,8 @@ service cloud.firestore {
     }
 
     // Unlocking a Game: the hash of what was typed must match its secrets/boss. getAfter() also sees a secrets/boss
-    // written in the same batch, as when a Game is created. unlockedAt is optional, as code from before phase 4
-    // doesn't send it. A Game's Bosses see and remove each other; a removed Boss can unlock again with the password.
+    // written in the same batch, as when a Game is created. A Game's Bosses see and remove each other; a removed Boss
+    // can unlock again with the password.
     match /games/{game}/bosses/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || canManage(game));
       allow list: if signedIn() && canManage(game);
@@ -172,7 +168,7 @@ service cloud.firestore {
         && request.auth.uid == uid
         && isKeyHash(request.resource.data, ['uid', 'keyHash', 'unlockedAt'])
         && request.resource.data.uid == uid
-        && request.resource.data.get('unlockedAt', request.time) == request.time
+        && request.resource.data.get('unlockedAt', null) == request.time
         && request.resource.data.keyHash == getAfter(/databases/$(database)/documents/games/$(game)/secrets/boss).data.keyHash;
       allow delete: if signedIn() && canManage(game);
     }
@@ -188,12 +184,11 @@ service cloud.firestore {
       allow update: if signedIn() && isPlayer()
         && (isTick() || isScore() || (isReset() && canManage(game)));
 
-      // Every field a Player can hold, and their types. uid is from before phase 6, when it said which Account the
-      // Player belonged to; nothing checks it now, as the Player keyed by an Account's name is that Account's. Rules can't check the type of a list's elements, so card.items
+      // Every field a Player can hold, and their types. Rules can't check the type of a list's elements, so card.items
       // may hold other things than texts; the Card ignores what isn't one of its Items.
       function isPlayer() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['uid', 'seat', 'round', 'joinedAt', 'score', 'ticksToGo', 'instantBingo', 'reachedAt', 'resets', 'ticked', 'publishedAt', 'card'])
+        return data.keys().hasOnly(['seat', 'round', 'joinedAt', 'score', 'ticksToGo', 'instantBingo', 'reachedAt', 'resets', 'ticked', 'publishedAt', 'card'])
           && (!('card' in data) || isCard(data.card))
           && data.score is int
           && data.score >= 0
@@ -206,8 +201,7 @@ service cloud.firestore {
           && (!('resets' in data) || (data.resets is int && data.resets >= 0))
           && (!('ticked' in data) || (data.ticked is list && data.ticked.size() <= 24))
           && (!('seat' in data) || (data.seat is int && data.seat >= 0))
-          && (!('round' in data) || (data.round is int && data.round >= 0))
-          && (!('uid' in data) || data.uid is string);
+          && (!('round' in data) || (data.round is int && data.round >= 0));
       }
 
       // The Ticks: the Ticked Items, and the Instant Bingo's Tick, in a Round.
@@ -261,13 +255,11 @@ service cloud.firestore {
       }
 
       // Join: a new Player, keyed by the joining Account's name, with a Score of 0, in the Game's next free Seat and
-      // current Round, only while Running, in the transaction that counts the Game's seats up. Code from before phase 6 also sends its own
-      // uid, which is still allowed, but only its own.
+      // current Round, only while Running, in the transaction that counts the Game's seats up.
       function isJoin() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['score', 'seat', 'round', 'joinedAt', 'uid'])
+        return data.keys().hasOnly(['score', 'seat', 'round', 'joinedAt'])
           && data.score == 0
-          && data.get('uid', request.auth.uid) == request.auth.uid
           && data.get('joinedAt', null) == request.time
           && isNextSeat(data.get('seat', null), data.get('round', null));
       }

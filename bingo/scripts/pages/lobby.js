@@ -1,7 +1,7 @@
 import { connectFirestore, signOut } from "../data/firebase.js";
 import { connectGame } from "../data/gameStore.js";
 import { connectGames } from "../data/games.js";
-import { STATUS, canJoin } from "../domain/game.js";
+import { LOBBY_STATUSES, STATUS } from "../domain/game.js";
 import { canCreateGame } from "../domain/permissions.js";
 import { LIVE_GAME_ID, newGameUrl, playUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
@@ -50,7 +50,7 @@ export async function initLobby() {
 		listOrShow((games) => games.listMine(), myNote, "My Games are")
 	]);
 	const shown = listed.filter(({ id }) => id !== LIVE_GAME_ID);
-	if (live?.isMigrated && canJoin(live.status)) {
+	if (live && LOBBY_STATUSES.includes(live.status)) {
 		shown.unshift({ id: LIVE_GAME_ID, game: live });
 	}
 	list.replaceChildren(...shown.map(({ id, game }) => {

@@ -25,6 +25,9 @@ export function canJoin(status) {
 	return status === STATUS.running;
 }
 
+// The Lobby lists Running and Ended Games, so Players can still look at an Ended Game's Card and Leaderboard.
+export const LOBBY_STATUSES = [STATUS.running, STATUS.ended];
+
 export function canTick(status) {
 	return status === STATUS.running;
 }

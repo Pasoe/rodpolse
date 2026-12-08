@@ -18,10 +18,6 @@ export async function initPlay(gameId) {
 		showMessage("There is no Game at this link.");
 		return;
 	}
-	if (!game.isMigrated) {
-		showMessage("This Game isn't ready yet.");
-		return;
-	}
 	if (game.status === STATUS.draft) {
 		showMessage(`${game.title || "This Game"} hasn't started yet. Try again once the Boss starts it.`);
 		return;

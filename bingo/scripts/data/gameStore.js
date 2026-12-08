@@ -6,9 +6,8 @@ import { connectFirestore } from "./firebase.js";
 //
 // The Game document games/<gameId> holds { title, freeSquare, items, instantBingoItems, seed, status, round, seats,
 // createdBy, createdAt, schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from, the
-// Game Status, the current Round, the next free Seat, and who created the Game and when. A Game without schemaVersion is
-// from before phase 1, and isn't ready to be played. The live Game has no createdBy or createdAt, as it was made before
-// phase 3. Games made before every Game was listed may still hold a visibility field, which nothing reads.
+// Game Status, the current Round, the next free Seat, and who created the Game and when. The live Game has no createdBy
+// or createdAt, as it was made before phase 3.
 //
 // Each Player has a document games/<gameId>/players/<player>, keyed by the name of the Account that Joined, or by the
 // initials of Players from before Accounts. The Player keyed by an Account's name is that Account's. It holds { seat,
@@ -16,8 +15,7 @@ import { connectFirestore } from "./firebase.js";
 // { round, items, instantBingo } }: their Seat, the Round their Score belongs to, when they Joined, whether the Instant
 // Bingo is Ticked, the server time each Score was reached, how many times the Boss has Reset the Player, the Ticked
 // Squares' Items for the Tick Counts, when their Score was last published, and their Ticks: the Ticked Items as texts
-// and the Instant Bingo's Tick, in a Round. A card from an older Round counts as no Ticks. Players from before phase 6
-// may also hold a uid, which nothing reads.
+// and the Instant Bingo's Tick, in a Round. A card from an older Round counts as no Ticks.
 //
 // Games and Players are handed out as plain objects, with times in milliseconds.
 export async function connectGame(gameId) {
@@ -72,7 +70,7 @@ export async function connectGame(gameId) {
 					return false;
 				}
 				const game = toGame(gameSnapshot.data());
-				if (!game?.isMigrated || !canJoin(game.status)) {
+				if (!game || !canJoin(game.status)) {
 					throw new Error("This Game can't be joined.");
 				}
 				transaction.set(playerDoc, { score: 0, seat: game.seats, round: game.round, joinedAt: firestore.serverTimestamp() });
@@ -95,11 +93,6 @@ export async function connectGame(gameId) {
 				write = { "card.instantBingo": change.instantBingo };
 			}
 			return firestore.updateDoc(playerDoc, write);
-		},
-
-		// Writes the Player's whole card, to move Ticks saved on the device before Accounts over.
-		saveCard(player, card) {
-			return firestore.updateDoc(firestore.doc(players, player), { card });
 		},
 
 		// Returns a function that publishes a Player's evaluate() result in the given Round, given the Player as stored
@@ -200,13 +193,12 @@ export function toGame(data) {
 		return null;
 	}
 	return {
-		isMigrated: data.schemaVersion !== undefined,
 		title: data.title ?? "",
 		freeSquare: data.freeSquare ?? "",
 		items: data.items ?? [],
 		instantBingoItems: data.instantBingoItems ?? [],
 		seed: data.seed ?? "",
-		status: data.status ?? STATUS.running,
+		status: data.status,
 		round: data.round ?? 0,
 		seats: data.seats ?? 0,
 		createdBy: data.createdBy ?? null,
@@ -234,6 +226,6 @@ function toPlayers(snapshot) {
 	return new Map(snapshot.docs.map((doc) => [doc.id, toPlayer(doc.data({ serverTimestamps: "estimate" }))]));
 }
 
-function toMillis(time) {
+export function toMillis(time) {
 	return typeof time?.toMillis === "function" ? time.toMillis() : null;
 }
