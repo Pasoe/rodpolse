@@ -12,7 +12,9 @@ import { createToast } from "../ui/toast.js";
 
 // The Player's Card in the Game, dealt from the Game's seed and the Player's ID and Seat. store comes from
 // connectGame(); game and data are the Game and the Player as loaded. Its Ticks live on the Player in Firestore, so
-// every device of the Account shows the same Card.
+// every device of the Account shows the same Card. Unless the Game is Running, the Card is read-only: it shows the
+// stored Ticks and the Score, but can't be Ticked and publishes nothing. That is how an Ended Game's Card stays final,
+// and how an Archived Game's Card is looked back on.
 export async function initCard(store, game, player, data) {
 	const { itemPool, instantBingoPool } = poolsOf(game);
 	if (data.seat === undefined) {
@@ -30,7 +32,7 @@ export async function initCard(store, game, player, data) {
 
 	document.title = `${player.toUpperCase()} – ${game.title}`;
 	renderState(view, ticks.ticked, evaluate(ticks));
-	setTickable(view, canTick(game.status));
+	setTickable(view, game.status);
 	// The Round and Resets the Card has seen, so it notices a Reset by the Boss or a new Round, and whether the stored
 	// card is from this Round, so a Tick knows whether to start it.
 	let seen = { round: game.round, resets: data.resets ?? 0 };
@@ -48,7 +50,7 @@ export async function initCard(store, game, player, data) {
 			seen = { round: latestGame.round, resets: latest.resets ?? 0 };
 			isStoredInRound = latest.card?.round === latestGame.round;
 			isTickable = canTick(latestGame.status);
-			setTickable(view, isTickable);
+			setTickable(view, latestGame.status);
 			ticks.apply(latest.card, latestGame.round);
 			const result = evaluate(ticks);
 			renderState(view, ticks.ticked, result);

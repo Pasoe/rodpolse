@@ -5,11 +5,12 @@ import { LOBBY_STATUSES, STATUS } from "../domain/game.js";
 import { canCreateGame } from "../domain/permissions.js";
 import { LIVE_GAME_ID, newGameUrl, playUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
-import { bossGameEntry } from "../ui/gameList.js";
+import { bossGameEntry, playedGameEntry } from "../ui/gameList.js";
 
 // The Lobby, /bingo/: the live Game first, then every Game that is Running or Ended, newest first, each linking to its
-// Join page. Below them, My Games: the Games you are a Boss of, each linking to its Boss page, and Create Game. Last,
-// the Account you are signed in as, and Sign out.
+// Join page. Below them, My Games: the Games you are a Boss of, each linking to its Boss page, and Create Game. Then
+// Played Games: the Games you have Joined, Archived included, each linking to your Card. Last, the Account you are
+// signed in as, and Sign out.
 export async function initLobby() {
 	document.title = "Bingo";
 	document.body.classList.add("entry");
@@ -26,6 +27,11 @@ export async function initLobby() {
 		create.href = newGameUrl();
 		myGames.append(create);
 	}
+	const playedGames = element("section", "played-games");
+	const playedList = element("ul", "game-list");
+	const playedNote = element("p", "boss-note");
+	playedNote.setAttribute("role", "status");
+	playedGames.append(element("h2", "leaderboard-title", "Played Games"), playedList, playedNote);
 	const { name } = await connectFirestore();
 	const account = element("p", "account");
 	const signOutButton = element("button", "account-sign-out", "Sign out");
@@ -35,7 +41,7 @@ export async function initLobby() {
 		signOut();
 	});
 	account.append(`Signed in as ${name.toUpperCase()} `, signOutButton);
-	app.replaceChildren(element("h1", "title", "Bingo"), list, note, myGames, account);
+	app.replaceChildren(element("h1", "title", "Bingo"), list, note, myGames, playedGames, account);
 
 	const gamesStore = connectGames();
 	// The queries' errors link to the indexes they need, so the Big Boss can create them.
@@ -44,10 +50,11 @@ export async function initLobby() {
 		errorNote.textContent = `${what} unavailable: ${error.message}`;
 		return [];
 	});
-	const [live, listed, mine] = await Promise.all([
+	const [live, listed, mine, played] = await Promise.all([
 		connectGame(LIVE_GAME_ID).then((store) => store.loadGame()).catch(() => null),
 		listOrShow((games) => games.listLobby(), note, "The list of Games is"),
-		listOrShow((games) => games.listMine(), myNote, "My Games are")
+		listOrShow((games) => games.listMine(), myNote, "My Games are"),
+		listOrShow((games) => games.listPlayed(), playedNote, "Played Games are")
 	]);
 	const shown = listed.filter(({ id }) => id !== LIVE_GAME_ID);
 	// The live Game has no createdAt, so the Lobby query misses it; it is the oldest, so it goes last.
@@ -67,5 +74,9 @@ export async function initLobby() {
 	myList.replaceChildren(...mine.map(({ id, game }) => bossGameEntry(id, game)));
 	if (!mine.length && !myNote.textContent) {
 		myNote.textContent = "Games you create, or unlock with a Boss Password, show up here.";
+	}
+	playedList.replaceChildren(...played.map(({ id, game }) => playedGameEntry(id, game)));
+	if (!played.length && !playedNote.textContent) {
+		playedNote.textContent = "Games you join show up here.";
 	}
 }

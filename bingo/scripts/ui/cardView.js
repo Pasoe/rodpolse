@@ -1,4 +1,5 @@
 import { FREE_INDEX, INSTANT_BINGO_LABEL, MILESTONES } from "../domain/card.js";
+import { STATUS, canTick } from "../domain/game.js";
 import { app, element, image } from "./dom.js";
 
 const MIN_FONT_PX = 7;
@@ -53,21 +54,26 @@ export function buildCardView(player, title, squares, freeSquareText, instantBin
 	leaderboard.append(summary);
 	const toast = element("p", "toast");
 	toast.setAttribute("role", "status");
-	const endedNote = element("p", "ended-note card-ended-note", "The game has ended, so the Card can't be Ticked.");
+	const endedNote = element("p", "ended-note card-ended-note");
 	endedNote.hidden = true;
 	app.replaceChildren(header, endedNote, frame, instantBingo, leaderboard, toast);
 
 	return { header, card, frame, instantBingo, leaderboard, ownRank, toast, endedNote, pips: [...pips.children], squares: squareElements };
 }
 
-// Only a Running Game's Card can be Ticked; otherwise its Squares and Instant Bingo are disabled and a note says why.
-export function setTickable(view, isTickable) {
+// Only a Running Game's Card can be Ticked; otherwise its Squares and Instant Bingo are disabled and a note says why:
+// the game has ended, or is archived.
+export function setTickable(view, status) {
+	const isTickable = canTick(status);
 	view.squares.forEach((square) => {
 		if (square instanceof HTMLButtonElement) {
 			square.disabled = !isTickable;
 		}
 	});
 	view.instantBingo.disabled = !isTickable;
+	view.endedNote.textContent = status === STATUS.archived
+		? "The game is archived, so the Card can't be Ticked."
+		: "The game has ended, so the Card can't be Ticked.";
 	view.endedNote.hidden = isTickable;
 }
 

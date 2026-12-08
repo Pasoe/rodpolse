@@ -10,7 +10,8 @@ import { showBossLink, showMessage } from "../ui/page.js";
 import { createSausageSky } from "../ui/sausageSky.js";
 import { initCard } from "./card.js";
 
-// The play page: the Account's own Player's Card, otherwise the Join page, which Joins the Account by its name.
+// The play page: the Account's own Player's Card, otherwise the Join page, which Joins the Account by its name. An
+// Archived Game shows its Player's Card read-only, or says it is archived to an Account that never Joined it.
 export async function initPlay(gameId) {
 	const store = await connectGame(gameId);
 	const game = await store.loadGame();
@@ -23,7 +24,14 @@ export async function initPlay(gameId) {
 		return;
 	}
 	if (game.status === STATUS.archived) {
-		showMessage(`${game.title || "This Game"} is over and has been archived.`);
+		// An Archived Game's Card is read-only, like an Ended one's; without a Player there is nothing to look back on.
+		const own = await store.findOwnPlayer();
+		if (!own) {
+			showMessage(`${game.title || "This Game"} is over and has been archived.`);
+			return;
+		}
+		offerBossPage(gameId);
+		await initCard(store, game, own.id, own.data);
 		return;
 	}
 	offerBossPage(gameId);

@@ -6,7 +6,7 @@ import { toGame } from "./gameStore.js";
 // Games as a collection: creating them and listing them. data/gameStore.js says how one Game is stored.
 // Games are handed out as { id, game }, with game as from connectGame().loadGame().
 export async function connectGames() {
-	const { firestore, db, uid } = await connectFirestore();
+	const { firestore, db, uid, name } = await connectFirestore();
 	const games = firestore.collection(db, "games");
 	const listOf = async (ref) => (await firestore.getDocs(ref)).docs
 		.map((snapshot) => ({ id: snapshot.id, game: toGame(snapshot.data({ serverTimestamps: "estimate" })) }));
@@ -36,6 +36,22 @@ export async function connectGames() {
 				return game && { id: gameDoc.id, game };
 			}));
 			return newestFirst(mine.filter(Boolean));
+		},
+
+		// Played Games: those this Account has Joined, Archived included, newest first. Found by a scan, one get of
+		// players/{name} per Game, which is fine while there are tens of Games. Drafts are skipped, as nobody can Join
+		// one. A Game whose get fails is left out, so it doesn't hide the rest.
+		async listPlayed() {
+			const all = await this.listAll();
+			const played = await Promise.all(all.filter(({ game }) => game.status !== STATUS.draft).map(async (entry) => {
+				try {
+					return (await firestore.getDoc(firestore.doc(games, entry.id, "players", name))).exists() ? entry : null;
+				} catch (error) {
+					console.error(`Couldn't check for a Player in ${entry.id}`, error);
+					return null;
+				}
+			}));
+			return played.filter(Boolean);
 		},
 
 		// Creates a Draft Game with a new ID and seed, sets its Boss Password, and makes this Account its Boss, all in

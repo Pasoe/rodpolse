@@ -768,11 +768,13 @@ summary.leaderboard-title {
 	text-decoration: none;
 }
 
-.my-games {
+.my-games,
+.played-games {
 	margin-top: 32px;
 }
 
 .my-games .leaderboard-title,
+.played-games .leaderboard-title,
 .bosses .leaderboard-title {
 	margin-bottom: 12px;
 }

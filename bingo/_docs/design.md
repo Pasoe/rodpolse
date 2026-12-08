@@ -27,6 +27,9 @@ Made with the user. Change them only with the user.
 | A Game's link is its invite; the team Password is gone (phase 2) | Auto-IDs are unguessable. |
 | A Player's Card publishes only from the Account named like it; a Boss can Reset it. Claim and Release, which tied a Player to a uid from phase 2, are gone (phase 6) | Stops anyone overwriting someone else's Score. Release was only needed to move Players from before Accounts, and it Reset them, wiping their Score. |
 | A Player Joined before phase 5 under initials that aren't any Account's name belongs to nobody: it stays on the Leaderboard, but nobody can Tick it (phase 6) | The user's choice. It only affects one old Game, which is history. |
+| Played Games are found by a scan: list every Game, then `get` `players/{name}` in each (phase 7) | The user's choice. No rule, index or data change, and Players from every phase are found, since phase 6 keys every Player by its Account name. It costs one read per Game, which is fine while there are tens of Games. Revisit with an index on a Player field if it grows to hundreds. |
+| Played Games is a section in the Lobby, below My Games, each entry with the Game's title linking to its play page and its Status (phase 7) | The user's choice. |
+| An Archived Game's play page shows the Account's own Card read-only, with the final Leaderboard; without a Player it says the Game is archived (phase 7) | The user's choice. The rules already refuse Ticks in an Archived Game, so read-only is only the UI catching up. |
 
 ## Architecture
 
@@ -34,7 +37,7 @@ Made with the user. Change them only with the user.
 
 - `domain/`: pure game logic (dealing, scoring, ranking, statuses and permissions). No DOM, no Firebase; Node can import it directly.
 - `data/`: the only code that touches Firebase or device storage. `data/firebase.js` connects and shows the sign-in screen (`ui/signIn.js`) until there is an Account; `data/auth.js` signs in and creates Accounts. Pages get plain objects (times in milliseconds), never Firestore types. `data/gameStore.js` documents what is stored for one Game; `data/games.js` lists Games and creates them; `data/templates.js` loads the Templates from `bingo/templates.json`.
-- `ui/`: DOM building. The decorations (garland, Sausage Rain, shake) are self-contained there. `ui/gameForm.js` is the Game setup form shared by Create Game and the Boss page; `ui/gameList.js` is a Game's row in My Games and on the Big Boss page; `ui/copyLink.js` is the "Copy game link" button.
+- `ui/`: DOM building. The decorations (garland, Sausage Rain, shake) are self-contained there. `ui/gameForm.js` is the Game setup form shared by Create Game and the Boss page; `ui/gameList.js` is a Game's row in My Games and on the Big Boss page, and in Played Games; `ui/copyLink.js` is the "Copy game link" button.
 - `pages/`: one module per page, wiring the rest together.
 
 URLs of pictures and JSON resolve against `baseUrl` from `scripts/baseUrl.js` (built on `import.meta.url`). `scripts/routes.js` builds the pages' URLs and holds the live Game's ID. Browsers give the host in punycode (`xn--rdplse-byac.dk`); `displayUrl()` writes it as `rødpølse.dk` for links people see and copy.
@@ -75,11 +78,12 @@ bigBosses/{uid}                    { keyHash }         phase 2
 - **Join**: one transaction creates `players/{name}` with `score: 0`, `seat` = the Game's `seats`, the Game's `round` and `joinedAt`, and counts `seats` up. A Game can be Joined only while Running.
 - **Ticks** (phase 5) live on the Player's `card`, as Item texts, and every open Card follows it live, so all devices of the Account show the same. A Tick is one `update`: `arrayUnion`/`arrayRemove` on `card.items`, or `card.instantBingo`, so two devices Ticking at once keep both Ticks. A `card` from an older Round counts as empty, and the first Tick of a Round writes the whole `card`. The published `ticked` list only feeds the Tick Counts.
 - **Publishing** (phase 5): every device of the Account evaluates the same `card`, and publishes only when the stored `card` changed since it last looked and the stored Score differs, so a Boss's test data stays until the next Tick. A Point already in `reachedAt` keeps its time.
-- **Status** moves `draft → running ⇄ ended → archived` (`domain/game.js`). Archive takes the place of delete, because Firestore keeps a deleted document's subcollections. A Draft or Archived Game can't be Joined, and its play page says so instead of showing a Card; an Archived Game's Leaderboard is final, like an Ended one's. The Boss page starts a Draft only if `poolsOf()` accepts its Pools.
+- **Status** moves `draft → running ⇄ ended → archived` (`domain/game.js`). Archive takes the place of delete, because Firestore keeps a deleted document's subcollections. A Draft or Archived Game can't be Joined, and its play page says so instead of showing a Card; an Archived Game's Leaderboard is final, like an Ended one's. An Archived Game the Account has a Player in shows that Player's Card read-only instead (phase 7), in the Ended Game's read-only mode, its note saying the game is archived. The Boss page starts a Draft only if `poolsOf()` accepts its Pools.
 - **Create**: one batch writes the Game (auto-ID, random 128-bit hex `seed`, `status: "draft"`, `round: 0`, `seats: 0`, `createdBy`, `createdAt: serverTimestamp()`), its `secrets/boss` and the creator's `bosses/{uid}`, so the creator is its first Boss. Create Game's Item picker adds single Items to either Pool, from the Templates and the Running or Ended Games the Account is a Boss of (every Game for the Big Boss) or in the Lobby. Drafts and Archived Games are left out.
 - **Templates**: `bingo/templates.json`, a list of `{ id, title, freeSquare, items, instantBingoItems }` in the repo, edited by hand. The first, Christmas speech, holds the live Game's Pools.
 - **Lobby**: the query `status in ["running", "ended"]`, newest `createdAt` first, then the live Game last (`LIVE_GAME_ID`, while Running or Ended, since it has no `createdAt` and is the oldest). It needs a composite index on `games`: `status` ↑, `createdAt` ↓. Without it the query fails, and the Lobby shows the error, whose console message holds a link that creates the index.
 - **My Games** (phase 4): below the Lobby's list, the Games this Account is a Boss of, Drafts and Archived included, newest first, each linking to its Boss page, and Create Game. They come from the collection-group query on `bosses` with `uid ==` the Account's uid, then a `get` of each Game. It needs a collection-group single-field index on `bosses.uid`, which Firestore doesn't make by default; until it exists the query fails, and My Games shows the error, whose console message holds a link that creates it.
+- **Played Games** (phase 7): below My Games, the Games this Account has Joined, Running, Ended and Archived, newest first and the live Game last, each with its Status and linking to its play page. `listPlayed()` in `data/games.js` lists every Game, skips Drafts (nobody can Join one), and `get`s `players/{name}` in each, in parallel, keeping those where it exists: one read per Game, with no index or rule of its own. A Game whose `get` fails is logged and left out, so it doesn't hide the rest.
 - **Bosses** (phase 4): the Boss page lists the Game's Bosses, oldest first, by their Account name from `users/{uid}` (phase 5; unlocks from before show `Device` and the first 6 characters of the uid), marked "you" and "creator" (`createdBy`), with when they unlocked. Remove deletes their `bosses/{uid}`; they can unlock again with the Boss Password. A Boss page whose Account is removed, by the rules refusing its read of `bosses` or by its own uid leaving the list, stops listening and says so. The Big Boss isn't in the list and isn't removed.
 - **Round**: "Reset game" is one write: `round + 1` and `status: "running"`. The Boss page asks for RESET to be typed first.
   - A `card` holds the round it was Ticked in; a Card shows no Ticks when it differs from the Game's, and says "Card reset by the Boss" if it had some.
@@ -130,9 +134,9 @@ Known limits, accepted for a team game:
 
 | URL | Page | From |
 |---|---|---|
-| `/bingo/play/?game=ID` | the Account's own Card, or Join as its name | phase 1; one Player per Account from phase 5 |
+| `/bingo/play/?game=ID` | the Account's own Card, or Join as its name; read-only once Ended or Archived | phase 1; one Player per Account from phase 5; Archived Cards from phase 7 |
 | `/bingo/boss/?game=ID` | Boss page for one Game, behind its Boss Password | phase 1 |
-| `/bingo/` | the Lobby | phase 3 |
+| `/bingo/` | the Lobby: the Games to Join, then My Games and Played Games | phase 3; My Games phase 4; Played Games phase 7 |
 | `/bingo/boss/` | Big Boss page, behind the Big Boss Password: every Game, and Create Game | phase 2 |
 | `/bingo/new/` | Create Game, open to every Account from phase 4 | phase 3 |
 
