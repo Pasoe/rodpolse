@@ -25,7 +25,7 @@ export async function connectGames() {
 			return newestFirst(await listOf(games));
 		},
 
-		// My Games: those this device is a Boss of, Drafts and Archived included, newest first. Firestore needs a
+		// My Games: those this Account is a Boss of, Drafts and Archived included, newest first. Firestore needs a
 		// collection-group index on bosses.uid for this query; until it has one, the query fails with a link that
 		// creates it.
 		async listMine() {
@@ -38,7 +38,7 @@ export async function connectGames() {
 			return newestFirst(mine.filter(Boolean));
 		},
 
-		// Creates a Draft Game with a new ID and seed, sets its Boss Password, and makes this device its Boss, all in
+		// Creates a Draft Game with a new ID and seed, sets its Boss Password, and makes this Account its Boss, all in
 		// one batch. fields holds { title, freeSquare, items, instantBingoItems }. Resolves to the new ID.
 		async createGame(fields, bossPassword) {
 			const gameDoc = firestore.doc(games);

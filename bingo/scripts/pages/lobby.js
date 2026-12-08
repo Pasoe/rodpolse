@@ -1,3 +1,4 @@
+import { connectFirestore, signOut } from "../data/firebase.js";
 import { connectGame } from "../data/gameStore.js";
 import { connectGames } from "../data/games.js";
 import { STATUS, canJoin } from "../domain/game.js";
@@ -7,7 +8,8 @@ import { app, element } from "../ui/dom.js";
 import { bossGameEntry } from "../ui/gameList.js";
 
 // The Lobby, /bingo/: the live Game first, then every Game that is Running or Ended, newest first, each linking to its
-// Join page. Below them, My Games: the Games this device is a Boss of, each linking to its Boss page, and Create Game.
+// Join page. Below them, My Games: the Games you are a Boss of, each linking to its Boss page, and Create Game. Last,
+// the Account you are signed in as, and Sign out.
 export async function initLobby() {
 	document.title = "Bingo";
 	document.body.classList.add("entry");
@@ -24,7 +26,16 @@ export async function initLobby() {
 		create.href = newGameUrl();
 		myGames.append(create);
 	}
-	app.replaceChildren(element("h1", "title", "Bingo"), list, note, myGames);
+	const { name } = await connectFirestore();
+	const account = element("p", "account");
+	const signOutButton = element("button", "account-sign-out", "Sign out");
+	signOutButton.type = "button";
+	signOutButton.addEventListener("click", () => {
+		signOutButton.disabled = true;
+		signOut();
+	});
+	account.append(`Signed in as ${name.toUpperCase()} `, signOutButton);
+	app.replaceChildren(element("h1", "title", "Bingo"), list, note, myGames, account);
 
 	const gamesStore = connectGames();
 	// The queries' errors link to the indexes they need, so the Big Boss can create them.

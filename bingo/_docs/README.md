@@ -1,6 +1,6 @@
 # Bingo docs
 
-Bingo for team parties. Squares hold things that might happen at the party, not numbers. It has grown from a single, hard-coded Christmas Game into many Games that any device creates and runs as their Boss.
+Bingo for team parties. Squares hold things that might happen at the party, not numbers. It has grown from a single, hard-coded Christmas Game into many Games that anyone with an Account creates and runs as their Boss.
 
 - [design.md](design.md): decisions, architecture, data model, invariants, permissions, routing, rules. Reference for every phase.
 - [testing.md](testing.md): the local test server and fake Firestore. The live Game is off limits.
@@ -15,9 +15,10 @@ Bingo for team parties. Squares hold things that might happen at the party, not 
 | 2. Permissions | Done | [phases/2-permissions.md](phases/2-permissions.md) |
 | 3. Multiple Games | Done | [phases/3-multiple-games.md](phases/3-multiple-games.md) |
 | 4. Open to everyone | Done | [phases/4-open-to-everyone.md](phases/4-open-to-everyone.md) |
-| 5. Skins | Next | [phases/5-skins.md](phases/5-skins.md) |
+| 5. Accounts | Done | [phases/5-accounts.md](phases/5-accounts.md) |
+| 6. Skins | Next | [phases/6-skins.md](phases/6-skins.md) |
 
-Later, unplanned: syncing Ticks across devices, configurable Card size and Milestones, real deletion of Games, real accounts beside passwords, a per-Game join password.
+Later, unplanned: configurable Card size and Milestones, real deletion of Games, a per-Game join password.
 
 ## Working on a phase
 

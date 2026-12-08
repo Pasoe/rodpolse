@@ -29,6 +29,13 @@ function resolve(value, existing) {
 	if (value && value.sentinel === "increment") {
 		return (typeof existing === "number" ? existing : 0) + value.by;
 	}
+	if (value && value.sentinel === "arrayUnion") {
+		const list = Array.isArray(existing) ? [...existing] : [];
+		return [...list, ...value.items.filter((item) => !list.includes(item))];
+	}
+	if (value && value.sentinel === "arrayRemove") {
+		return Array.isArray(existing) ? existing.filter((item) => !value.items.includes(item)) : [];
+	}
 	return value;
 }
 
@@ -62,17 +69,25 @@ function apply(store, ref, data, options = {}) {
 	store[ref.path] = next;
 }
 
-// update() fails on a missing document and replaces each field whole, maps included, as Firestore does.
+// update() fails on a missing document and replaces each field whole, maps included, as Firestore does. A dotted key
+// such as "card.items" sets that field inside the map.
 function applyUpdate(store, ref, data) {
 	if (!(ref.path in store)) {
 		throw new Error(`No document to update: ${ref.path}`);
 	}
-	const next = { ...store[ref.path] };
-	for (const [key, value] of Object.entries(data)) {
+	const next = clone(store[ref.path]);
+	for (const [path, value] of Object.entries(data)) {
+		const keys = path.split(".");
+		const key = keys.pop();
+		let target = next;
+		for (const part of keys) {
+			target[part] = isMap(target[part]) ? target[part] : {};
+			target = target[part];
+		}
 		if (value === DELETE) {
-			delete next[key];
+			delete target[key];
 		} else {
-			next[key] = isMap(value) && !value.sentinel ? deepMerge({}, value) : resolve(value, next[key]);
+			target[key] = isMap(value) && !value.sentinel ? deepMerge({}, value) : resolve(value, target[key]);
 		}
 	}
 	store[ref.path] = next;
@@ -195,6 +210,14 @@ export function increment(by) {
 	return { sentinel: "increment", by };
 }
 
+export function arrayUnion(...items) {
+	return { sentinel: "arrayUnion", items };
+}
+
+export function arrayRemove(...items) {
+	return { sentinel: "arrayRemove", items };
+}
+
 export function onSnapshot(ref, next, error) {
 	const emit = () => {
 		try {
@@ -224,6 +247,13 @@ export async function getDocs(ref) {
 export async function setDoc(ref, data, options) {
 	const store = load();
 	apply(store, ref, data, options);
+	save(store);
+	notify();
+}
+
+export async function updateDoc(ref, data) {
+	const store = load();
+	applyUpdate(store, ref, data);
 	save(store);
 	notify();
 }

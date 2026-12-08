@@ -4,13 +4,12 @@ import { inRound, rosterOf } from "../domain/roster.js";
 import { element } from "./dom.js";
 import { renderStandings } from "./standings.js";
 
-// Ranks the Players live by their Scores in the Game's current Round (see data/gameStore.js for what is stored). Each
-// device keeps its own Ticks; the published Items are only counted.
+// Ranks the Players live by their Scores in the Game's current Round (see data/gameStore.js for what is stored). The
+// Ticks live on each Player's card; the published Items are only counted.
 // While the Game has Ended or is Archived the Leaderboard is final: Cards can still be Ticked, but nothing is published.
 // store comes from connectGame(). On a Card page, own holds the Player, a callback for their standing, one for the
-// Tick Counts, syncCard, which gets the Game's Round and the Player's resets and returns the Card's new evaluate()
-// result if it had to clear the Card, and onReleased, called when the Player no longer belongs to this device.
-// Returns a function that publishes the Player's latest evaluate() result.
+// Tick Counts, onPlayer, which gets the stored Player and Game, shows its Ticks and returns the Card's evaluate()
+// result, and onReleased, called when the Player no longer belongs to this Account.
 export function showLeaderboard(container, store, own) {
 	const player = own?.player;
 	const title = container.querySelector(".leaderboard-title").firstChild;
@@ -21,8 +20,8 @@ export function showLeaderboard(container, store, own) {
 	list.hidden = true;
 	container.append(endedNote, status, list);
 
-	let latest = null;
 	let publish = null;
+	let publishedRound = null;
 	const fail = () => {
 		status.textContent = "The Leaderboard is unavailable.";
 		status.hidden = false;
@@ -52,31 +51,24 @@ export function showLeaderboard(container, store, own) {
 		list.hidden = shown.length === 0;
 		if (own) {
 			const data = players.get(player);
-			// Released by the Boss, so the Card belongs to no device, or another has claimed it: stop publishing.
+			// Released by the Boss, so the Player belongs to no Account, or another has claimed it: stop publishing.
 			if (data?.uid !== store.uid) {
 				publish = null;
-				latest = null;
 				own.onReleased();
 				return;
 			}
 			own.onStanding(standings.find((standing) => standing.initials === player));
 			own.onTickCounts(countTicks(roster, current));
-			const cleared = own.syncCard({ round: game.round, resets: data?.resets ?? 0 });
-			if (cleared) {
-				latest = cleared;
-			}
-			// Publishing starts over from the stored Player after a Reset or a new Round, and when the Game resumes, so
-			// an old Score isn't published again and Ticks made while the Game had ended are published on resume.
-			const isRunning = game.status === STATUS.running;
-			if (cleared || !isRunning) {
+			const latest = own.onPlayer(data, game);
+			// Every device of the Account publishes the Score its Ticks give, which is the same on each, so a write
+			// only happens when the Score changed. Publishing starts over in a new Round and stops while not running.
+			if (game.status !== STATUS.running) {
 				publish = null;
+			} else if (!publish || publishedRound !== game.round) {
+				publish = store.createScorePublisher(player, game.round, fail);
+				publishedRound = game.round;
 			}
-			if (!publish && isRunning) {
-				publish = store.createScorePublisher(player, data, game.round, fail);
-				if (latest) {
-					publish(latest);
-				}
-			}
+			publish?.(latest, data);
 		}
 	};
 	store.watchGame((latestGame) => {
@@ -91,9 +83,4 @@ export function showLeaderboard(container, store, own) {
 		players = latestPlayers;
 		update();
 	}, fail);
-
-	return (result) => {
-		latest = result;
-		publish?.(result);
-	};
 }

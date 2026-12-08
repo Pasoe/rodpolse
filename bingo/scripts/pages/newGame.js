@@ -6,9 +6,9 @@ import { app, element } from "../ui/dom.js";
 import { createGameForm } from "../ui/gameForm.js";
 import { createItemPicker } from "../ui/itemPicker.js";
 
-// Create Game, /bingo/new/: any device creates Games. The new Game starts as a Draft, with this device as its first
+// Create Game, /bingo/new/: any Account creates Games. The new Game starts as a Draft, with this Account as its first
 // Boss, and opens on its Boss page, where the Pools can still be edited until it is started. Pools can be copied from a
-// Template or from a Game this device is a Boss of; the Big Boss can copy from any Game. Single Items can be picked
+// Template or from a Game this Account is a Boss of; the Big Boss can copy from any Game. Single Items can be picked
 // from those and from the Lobby's Games too.
 export async function initNewGame() {
 	document.title = "Create Game";

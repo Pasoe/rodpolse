@@ -6,6 +6,10 @@ Bingo for the team's Christmas party. Squares hold things that might happen at t
 
 ### Games
 
+**Account**:
+A person's name and password. Signing in with them on any device opens the same Cards, Ticks and Boss unlocks. Nothing can be seen without one.
+_Avoid_: user, login, profile, email
+
 **Game**:
 One bingo game, with its own Item Pool, Instant Bingo Pool, Free Square, Players, Leaderboard and Boss Password, run by its Bosses.
 _Avoid_: match, session
@@ -30,7 +34,7 @@ The start page, `/bingo/`, listing the Games anyone can Join: the live Christmas
 _Avoid_: home, index
 
 **My Games**:
-The Games this device is a Boss of, in the Lobby, each linking to its Boss page.
+The Games your Account is a Boss of, in the Lobby, each linking to its Boss page.
 
 **Template**:
 A ready-made Item Pool, Instant Bingo Pool and Free Square that Create Game can copy into a new Game, like Christmas speech.
@@ -39,7 +43,7 @@ A ready-made Item Pool, Instant Bingo Pool and Free Square that Create Game can 
 One play-through of a Game. Resetting the game starts the next Round: every Card is cleared, and Scores from older Rounds no longer count.
 
 **Join**:
-A Player entering a Game under initials it doesn't have yet. They get the next free Seat.
+An Account entering a Game as a Player under its name. They get the next free Seat.
 _Avoid_: sign up, register
 
 **Seat**:
@@ -48,30 +52,30 @@ A Player's place in the order Players Joined the Game, counted from 0. It picks 
 ### Players and Cards
 
 **Player**:
-A team member taking part in the game, identified by their initials.
+An Account taking part in a Game, identified by the Account name. Players from before Accounts keep their initials.
 _Avoid_: user, participant
 
 **Roster**:
-The Players of a Game, by their initials, in Seat order.
+The Players of a Game, by name, in Seat order.
 
 **Boss**:
 Anyone running a Game, who can edit and Start it, End, resume, Reset and Archive it, Reset and Release its Players, and remove its other Bosses. Whoever creates a Game is its first Boss; anyone who unlocks its Boss page with the Boss Password becomes another. A removed Boss can unlock again with the Boss Password.
 _Avoid_: admin
 
 **Boss Password**:
-The word, one per Game, that unlocks that Game's Boss page. A device stays unlocked once the password is right, even after the Boss Password changes, until another Boss removes it.
+The word, one per Game, that unlocks that Game's Boss page. An Account stays unlocked once the password is right, even after the Boss Password changes, until another Boss removes it.
 
 **Big Boss**:
 The site owner, who is a Boss of every Game, sees every Game on the Big Boss page and sets their Boss Passwords.
 
 **Big Boss Password**:
-The word that unlocks the Big Boss page and makes a device the Big Boss.
+The word that unlocks the Big Boss page and makes an Account the Big Boss.
 
 **Claim**:
-The first device to open a Player's Card taking it. Only that device publishes the Player's Score; any other device opening the Card is asked to get the Boss to Release it.
+An Account taking a Player that nobody owns: one from before Accounts, or a Released one, whose name is the Account's. Only that Account publishes the Player's Score; any other Account is asked to get the Boss to Release it.
 
 **Release**:
-The Boss freeing a Player's Card from the device that Claimed it, so another device can Claim it. It also Resets the Player.
+The Boss freeing a Player from the Account that owns it, so the Account with its name can Claim it. It also Resets the Player.
 
 **Reset**:
 The Boss clearing a Player's Ticks and setting their Score back to 0. A closed Card is cleared the next time it is opened.
@@ -105,7 +109,7 @@ The fixed list of Items, separate from the Item Pool, that each Player's Instant
 ### Play
 
 **Tick**:
-A Player's mark on a Square, or on the Instant Bingo, saying it has happened. A Tick can be removed.
+A Player's mark on a Square, or on the Instant Bingo, saying it has happened. A Tick can be removed. Ticks are saved with the Account, so every device signed in to it shows the same.
 _Avoid_: check, mark, cross
 
 **Line**:

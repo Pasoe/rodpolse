@@ -554,6 +554,38 @@ summary.leaderboard-title {
 	color: #b3261e;
 }
 
+.entry-form button.secondary {
+	border: 2px solid var(--sausage);
+	background: transparent;
+	color: var(--sausage);
+}
+
+.entry-form button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+/* The sign-in screen shows names as typed. */
+.sign-in input {
+	text-transform: none;
+}
+
+.sign-in-hint,
+.account {
+	text-align: center;
+	opacity: 0.85;
+}
+
+.account-sign-out {
+	padding: 4px 10px;
+	border: 1px solid currentColor;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
 /* Asking unknown initials to Join is a question, not an error. */
 .error.question {
 	color: inherit;

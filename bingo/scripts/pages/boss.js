@@ -26,13 +26,13 @@ const STATE_TEXT = {
 // The button that moves the Game on from each Status; Archive has its own.
 const STATUS_ACTION = { [STATUS.draft]: "Start game", [STATUS.running]: "End game", [STATUS.ended]: "Resume game" };
 
-// Asks for the Game's Boss Password unless this device is already a Boss of the Game or the Big Boss. Then ends,
+// Asks for the Game's Boss Password unless this Account is already a Boss of the Game or the Big Boss. Then ends,
 // resumes and Resets the Game, changes its Boss Password, shows its Game link, and lists every Player live with
-// buttons to Reset and Release them. A Reset sets the Score to 0 and counts up the Player's resets, which tells their
-// Card to clear its Ticks (see ui/leaderboard.js); a Release also unclaims the Card for another device. Resetting the
+// buttons to Reset and Release them. A Reset sets the Score to 0, deletes the Player's card and counts up their resets,
+// which clears the Ticks on every open Card (see pages/card.js); a Release also unclaims the Player. Resetting the
 // game starts the next Round, which clears every Card and Score the same way, and resumes the Game.
 // Test data Ticks random Lines on every Player's Card to try out the Leaderboard and the Tick Counts. It only writes
-// what the Card publishes, leaving the Ticks on the device alone, so a Card publishes over it on its next Tick, and
+// what the Card publishes, leaving the Player's card alone, so a Card publishes over it on its next Tick, and
 // resetting the game clears it.
 export async function initBoss(gameId) {
 	document.title = "Boss";
@@ -144,7 +144,7 @@ export async function initBoss(gameId) {
 		batch.setTestScore(player, { score, ticksToGo, instantBingo: isInstantBingo, reachedAt, ticked: tickedItems }, game.round);
 	};
 
-	// Reset and Release for each Player. Release also unclaims the Card, so it can be opened on another device.
+	// Reset and Release for each Player. Release also unclaims the Player, so the Account with its name can claim it.
 	const playerActions = (standing) => {
 		const name = standing.initials.toUpperCase();
 		const reset = element("button", "reset", "Reset");
@@ -152,7 +152,7 @@ export async function initBoss(gameId) {
 			`reset ${name}`, `Reset ${name}.`, (batch) => batch.resetPlayer(standing.initials)));
 		const release = element("button", "reset", "Release");
 		release.addEventListener("click", () => commit(
-			`Release ${name}? Their Score goes back to 0, their Card is cleared, and the next device to open it gets it.`,
+			`Release ${name}? Their Score goes back to 0, their Card is cleared, and the Account named ${name} gets it when it opens the Game.`,
 			`release ${name}`, `Released ${name}.`, (batch) => batch.releasePlayer(standing.initials)));
 		const actions = element("span", "player-actions");
 		actions.append(reset, release);
@@ -162,7 +162,7 @@ export async function initBoss(gameId) {
 		return actions;
 	};
 
-	// Devices that unlocked with the old Boss Password stay unlocked.
+	// Accounts that unlocked with the old Boss Password stay unlocked.
 	changePassword.addEventListener("click", async () => {
 		const password = prompt("New Boss Password for this Game. Boss pages already unlocked stay unlocked.");
 		if (!password?.trim()) {
@@ -287,33 +287,46 @@ export async function initBoss(gameId) {
 	// A removed Boss loses the controls: the rules refuse its reads, or, where they don't apply, it leaves the list.
 	const loseControls = () => {
 		unsubscribers.forEach((unsubscribe) => unsubscribe());
-		showMessage("This device is no longer a Boss of this Game. Reload to unlock it again with the Boss Password.");
+		showMessage("You are no longer a Boss of this Game. Reload to unlock it again with the Boss Password.");
 	};
 
 	let bossesList = null;
+	// Account names by uid, loaded once each; a uid from before Accounts shows as a Device.
+	const bossNames = new Map();
+	const nameOf = (uid) => {
+		if (!bossNames.has(uid)) {
+			bossNames.set(uid, null);
+			bosses.accountName(uid).then((name) => {
+				bossNames.set(uid, name);
+				renderBosses();
+			}, () => {});
+		}
+		return bossNames.get(uid)?.toUpperCase() ?? `Device ${uid.slice(0, 6)}`;
+	};
 	const renderBosses = () => {
 		if (bossesList === null) {
 			return;
 		}
 		bossList.replaceChildren(...bossesList.map((boss) => {
 			const item = element("li", "game-entry");
-			const tags = [boss.uid === bosses.uid && "this device", boss.uid === game?.createdBy && "creator"].filter(Boolean);
-			const name = `Device ${boss.uid.slice(0, 6)}${tags.length ? ` (${tags.join(", ")})` : ""}`;
+			const tags = [boss.uid === bosses.uid && "you", boss.uid === game?.createdBy && "creator"].filter(Boolean);
+			const bossName = nameOf(boss.uid);
+			const name = `${bossName}${tags.length ? ` (${tags.join(", ")})` : ""}`;
 			const since = boss.unlockedAt === null ? "" : new Date(boss.unlockedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 			const remove = element("button", "reset", "Remove");
 			remove.type = "button";
 			remove.addEventListener("click", async () => {
 				const isSelf = boss.uid === bosses.uid;
 				const question = isSelf
-					? "Remove this device as a Boss? It loses the Boss controls, but can unlock again with the Boss Password."
-					: `Remove device ${boss.uid.slice(0, 6)} as a Boss? It loses the Boss controls, but can unlock again with the Boss Password.`;
+					? "Remove yourself as a Boss? You lose the Boss controls, but can unlock again with the Boss Password."
+					: `Remove ${bossName} as a Boss? They lose the Boss controls, but can unlock again with the Boss Password.`;
 				if (!confirm(question)) {
 					return;
 				}
 				bossNote.textContent = "Working…";
 				try {
 					await bosses.removeBoss(gameId, boss.uid);
-					bossNote.textContent = isSelf ? "" : `Removed device ${boss.uid.slice(0, 6)}.`;
+					bossNote.textContent = isSelf ? "" : `Removed ${bossName}.`;
 				} catch (error) {
 					bossNote.textContent = `Could not remove the Boss: ${error.message}`;
 				}
@@ -322,7 +335,7 @@ export async function initBoss(gameId) {
 			return item;
 		}));
 		if (!bossesList.length) {
-			bossNote.textContent = "No device has unlocked this Game.";
+			bossNote.textContent = "Nobody has unlocked this Game.";
 		} else if (bossNote.textContent === "Loading…") {
 			bossNote.textContent = "";
 		}

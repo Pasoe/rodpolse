@@ -4,7 +4,7 @@ import { connectFirestore } from "./firebase.js";
 // - games/<gameId>/secrets/boss { keyHash } holds the hash of a Game's Boss Password.
 // - secrets/bigBoss { keyHash } holds the hash of the Big Boss Password, created by hand in the Firebase console.
 // Unlocking writes games/<gameId>/bosses/<uid> { uid, keyHash, unlockedAt } or bigBosses/<uid> { keyHash } with the
-// hash of what was typed, which the rules allow only if it matches. The document then marks this device as a Boss until
+// hash of what was typed, which the rules allow only if it matches. The document then marks this Account as a Boss until
 // a Boss of the Game removes it. Unlocks from before phase 4 have no unlockedAt.
 // The hash prefixes must match set-password.ps1.
 export async function connectBosses() {
@@ -28,7 +28,7 @@ export async function connectBosses() {
 	return {
 		uid,
 
-		// What this device has unlocked for the Game: { isBoss, isBigBoss }.
+		// What this Account has unlocked for the Game: { isBoss, isBigBoss }.
 		async roleIn(gameId) {
 			const [boss, bigBoss] = await Promise.all([firestore.getDoc(bossDoc(gameId)), firestore.getDoc(bigBossDoc)]);
 			return { isBoss: boss.exists(), isBigBoss: bigBoss.exists() };
@@ -48,7 +48,7 @@ export async function connectBosses() {
 			return unlock(bigBossDoc, { keyHash: await hashPassword("bingo-big-boss|", password) });
 		},
 
-		// Sets or changes a Game's Boss Password; only a Boss of the Game or the Big Boss may. Devices that unlocked
+		// Sets or changes a Game's Boss Password; only a Boss of the Game or the Big Boss may. Accounts that unlocked
 		// with the old one stay unlocked.
 		async setBossPassword(gameId, password) {
 			const keyHash = await bossKeyHash(gameId, password);
@@ -56,7 +56,7 @@ export async function connectBosses() {
 		},
 
 		// Calls onChange with the Game's Bosses, [{ uid, unlockedAt }] oldest first, now and whenever they change. Only
-		// a Boss of the Game or the Big Boss may; a device removed meanwhile gets onError instead.
+		// a Boss of the Game or the Big Boss may; an Account removed meanwhile gets onError instead.
 		watchBosses(gameId, onChange, onError) {
 			return firestore.onSnapshot(firestore.collection(db, "games", gameId, "bosses"), (snapshot) => {
 				const list = snapshot.docs.map((doc) => {
@@ -67,9 +67,15 @@ export async function connectBosses() {
 			}, onError);
 		},
 
-		// Takes the Boss controls from a device, which can unlock again with the Boss Password.
+		// Takes the Boss controls from an Account, which can unlock again with the Boss Password.
 		removeBoss(gameId, bossUid) {
 			return firestore.deleteDoc(bossDoc(gameId, bossUid));
+		},
+
+		// The name of the Account with the uid, from users/<uid>, or null for a uid from before Accounts.
+		async accountName(accountUid) {
+			const snapshot = await firestore.getDoc(firestore.doc(db, "users", accountUid));
+			return snapshot.exists() ? snapshot.data().name ?? null : null;
 		}
 	};
 }

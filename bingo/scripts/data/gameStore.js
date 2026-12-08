@@ -10,31 +10,48 @@ import { connectFirestore } from "./firebase.js";
 // from before phase 1, and isn't ready to be played. The live Game has no createdBy or createdAt, as it was made before
 // phase 3. Games made before every Game was listed may still hold a visibility field, which nothing reads.
 //
-// Each Player has a document games/<gameId>/players/<initials> holding { uid, seat, round, joinedAt, score, ticksToGo,
-// instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt }: the device that claimed their Card, their
-// Seat, the Round their Score belongs to, when they Joined, whether the Instant Bingo is Ticked, the server time each
-// Score was reached, how many times the Boss has Reset the Player, the Ticked Squares' Items for the Tick Counts, and
-// when their Score was last published. A Player without uid is unclaimed: Released, or from before phase 2.
+// Each Player has a document games/<gameId>/players/<player>, keyed by the name of the Account that Joined, or by the
+// initials of Players from before Accounts. It holds { uid, seat, round, joinedAt, score, ticksToGo, instantBingo,
+// reachedAt: { "1": time, ... }, resets, ticked, publishedAt, card: { round, items, instantBingo } }: the Account the
+// Player belongs to, their Seat, the Round their Score belongs to, when they Joined, whether the Instant Bingo is
+// Ticked, the server time each Score was reached, how many times the Boss has Reset the Player, the Ticked Squares'
+// Items for the Tick Counts, when their Score was last published, and their Ticks: the Ticked Items as texts and the
+// Instant Bingo's Tick, in a Round. A card from an older Round counts as no Ticks. A Player without uid is unclaimed:
+// Released, or from before phase 2.
 //
 // Games and Players are handed out as plain objects, with times in milliseconds.
 export async function connectGame(gameId) {
-	const { firestore, db, uid } = await connectFirestore();
+	const { firestore, db, uid, name } = await connectFirestore();
 	const gameDoc = firestore.doc(db, "games", gameId);
 	const players = firestore.collection(gameDoc, "players");
 
 	return {
-		// This device's uid.
+		// The signed-in Account's uid and name.
 		uid,
+		name,
 
 		// The Game, or null if there is none with this ID.
 		async loadGame() {
 			return toGame((await firestore.getDoc(gameDoc)).data());
 		},
 
-		// The Player with these initials, or null if there is none.
-		async loadPlayer(initials) {
-			const snapshot = await firestore.getDoc(firestore.doc(players, initials));
+		// The Player with this ID, or null if there is none.
+		async loadPlayer(player) {
+			const snapshot = await firestore.getDoc(firestore.doc(players, player));
 			return snapshot.exists() ? toPlayer(snapshot.data({ serverTimestamps: "estimate" })) : null;
+		},
+
+		// The Account's own Player as { id, data }: the one it owns, which may have other initials if it Joined before
+		// Accounts, else the one keyed by its name, owned by anyone or nobody. null if there is neither.
+		async findOwnPlayer() {
+			const owned = (await firestore.getDocs(firestore.query(players, firestore.where("uid", "==", uid)))).docs
+				.map((doc) => ({ id: doc.id, data: toPlayer(doc.data({ serverTimestamps: "estimate" })) }))
+				.sort((a, b) => (a.id === name ? -1 : b.id === name ? 1 : (a.data.seat ?? 0) - (b.data.seat ?? 0)));
+			if (owned.length) {
+				return owned[0];
+			}
+			const named = await this.loadPlayer(name);
+			return named ? { id: name, data: named } : null;
 		},
 
 		// Calls onChange with the Game, or null if there is none, now and whenever it changes.
@@ -49,10 +66,10 @@ export async function connectGame(gameId) {
 			}, onError);
 		},
 
-		// Adds a Player in the next free Seat and the current Round. Resolves to false if the initials were taken
-		// meanwhile, which leaves that Player as it is.
-		join(initials) {
-			const playerDoc = firestore.doc(players, initials);
+		// Adds the Account's Player, keyed by its name, in the next free Seat and the current Round. Resolves to false if
+		// there was a Player with the name already, which leaves that Player as it is.
+		join() {
+			const playerDoc = firestore.doc(players, name);
 			return firestore.runTransaction(db, async (transaction) => {
 				const gameSnapshot = await transaction.get(gameDoc);
 				const playerSnapshot = await transaction.get(playerDoc);
@@ -69,10 +86,11 @@ export async function connectGame(gameId) {
 			});
 		},
 
-		// Claims an unclaimed Player's Card for this device. Resolves to the uid of the device the Card belongs to now,
-		// which is someone else's if it was already claimed, or null if there is no such Player.
-		claim(initials) {
-			const playerDoc = firestore.doc(players, initials);
+		// Claims an unclaimed Player for the Account, which the rules allow only for the Player keyed by its name.
+		// Resolves to the uid of the Account the Player belongs to now, which is someone else's if it was already
+		// claimed, or null if there is no such Player.
+		claim(player) {
+			const playerDoc = firestore.doc(players, player);
 			return firestore.runTransaction(db, async (transaction) => {
 				const snapshot = await transaction.get(playerDoc);
 				if (!snapshot.exists()) {
@@ -87,36 +105,62 @@ export async function connectGame(gameId) {
 			});
 		},
 
-		// Returns a function that publishes a Player's evaluate() result in the given Round, starting from their stored
-		// Player data. It writes only what changed since the last write, so a Score's reachedAt time stays the moment it
-		// was first reached. A Player stored in another Round starts afresh: the first write replaces the whole Score,
-		// without the old reachedAt times.
-		createScorePublisher(player, data, round, onError) {
+		// Saves a Tick. card is the Player's whole card after it, { round, items, instantBingo }, and change the Tick
+		// itself: { item, isTicked } or { instantBingo }. If the stored card is from this Round, only the change is
+		// written, so Ticks from another device of the Account at the same time are kept. Otherwise the whole card is,
+		// which starts the Round's card.
+		tick(player, card, change, isStoredInRound) {
 			const playerDoc = firestore.doc(players, player);
-			const isSameRound = data?.round === round;
-			let published = isSameRound
-				? { score: data.score ?? 0, ticksToGo: data.ticksToGo, instantBingo: data.instantBingo ?? false, ticked: data.ticked ?? [] }
-				: null;
-			const storedReached = Object.keys(data?.reachedAt ?? {}).map(Number);
-			const reached = new Set(isSameRound ? storedReached : []);
-			let stale = new Set(isSameRound ? [] : storedReached);
-			return ({ score, ticksToGo, isInstantBingo, tickedItems }) => {
+			let write = { card };
+			if (isStoredInRound && "item" in change) {
+				const edit = change.isTicked ? firestore.arrayUnion : firestore.arrayRemove;
+				write = { "card.items": edit(change.item) };
+			} else if (isStoredInRound) {
+				write = { "card.instantBingo": change.instantBingo };
+			}
+			return firestore.updateDoc(playerDoc, write);
+		},
+
+		// Writes the Player's whole card, to move Ticks saved on the device before Accounts over.
+		saveCard(player, card) {
+			return firestore.updateDoc(firestore.doc(players, player), { card });
+		},
+
+		// Returns a function that publishes a Player's evaluate() result in the given Round, given the Player as stored
+		// now. Every device of the Account publishes, and they all evaluate the same Ticks, so each write is computed
+		// from what is stored: nothing is written if it already holds the result, and a Score already in reachedAt keeps
+		// its time. It only acts when the stored card changed, so a Boss's test data stays until the next Tick. A Player
+		// stored in another Round starts afresh, without the old reachedAt times.
+		createScorePublisher(player, round, onError) {
+			const playerDoc = firestore.doc(players, player);
+			// The stored card last seen. Called on every snapshot, which already holds this device's own pending writes,
+			// so only a changed card is published, and then only if the stored Score differs.
+			let seenCard;
+			return ({ score, ticksToGo, isInstantBingo, tickedItems }, data) => {
+				const card = JSON.stringify(data?.card ?? null);
+				if (card === seenCard) {
+					return;
+				}
+				seenCard = card;
+				const latest = { score, ticksToGo, instantBingo: isInstantBingo, ticked: tickedItems };
+				const isSameRound = data?.round === round;
+				const stored = isSameRound
+					? { score: data.score ?? 0, ticksToGo: data.ticksToGo, instantBingo: data.instantBingo ?? false, ticked: data.ticked ?? [] }
+					: null;
+				const storedReached = new Set(Object.keys(data?.reachedAt ?? {}).map(Number));
 				const reachedAt = {};
 				for (let points = 1; points <= MAX_SCORE; points++) {
-					if (points <= score && !reached.has(points)) {
-						reached.add(points);
+					if (points <= score && !(isSameRound && storedReached.has(points))) {
 						reachedAt[points] = firestore.serverTimestamp();
-					} else if (points > score && (reached.delete(points) || stale.has(points))) {
+					} else if (points > score && storedReached.has(points)) {
 						reachedAt[points] = firestore.deleteField();
 					}
 				}
-				stale = new Set();
-				const latest = { score, ticksToGo, instantBingo: isInstantBingo, ticked: tickedItems };
 				const hasReachedAt = Object.keys(reachedAt).length > 0;
-				if (published && !hasReachedAt && Object.keys(latest).every((key) => JSON.stringify(latest[key]) === JSON.stringify(published[key]))) {
+				const isSame = (other) => other && Object.keys(latest).every((key) => JSON.stringify(latest[key] ?? null) === JSON.stringify(other[key] ?? null));
+				if (isSame(stored) && !hasReachedAt) {
 					return;
 				}
-				published = latest;
 				const write = { ...latest, round, publishedAt: firestore.serverTimestamp() };
 				if (hasReachedAt) {
 					write.reachedAt = reachedAt;
@@ -140,7 +184,7 @@ export async function connectGame(gameId) {
 				resetGame() {
 					batch.update(gameDoc, { round: firestore.increment(1), status: STATUS.running });
 				},
-				// Score back to 0 without the rest of the Score, and resets counted up by one.
+				// Score back to 0 without the rest of the Score or the Ticks, and resets counted up by one.
 				resetPlayer(player) {
 					batch.set(firestore.doc(players, player), {
 						score: 0,
@@ -148,10 +192,11 @@ export async function connectGame(gameId) {
 						instantBingo: firestore.deleteField(),
 						reachedAt: firestore.deleteField(),
 						ticked: firestore.deleteField(),
+						card: firestore.deleteField(),
 						resets: firestore.increment(1)
 					}, { merge: true });
 				},
-				// A Reset that also unclaims the Card, so another device can claim it, keeping the Seat.
+				// A Reset that also unclaims the Player, so the Account named like it can claim it, keeping the Seat.
 				releasePlayer(player) {
 					batch.set(firestore.doc(players, player), {
 						score: 0,
@@ -159,6 +204,7 @@ export async function connectGame(gameId) {
 						instantBingo: firestore.deleteField(),
 						reachedAt: firestore.deleteField(),
 						ticked: firestore.deleteField(),
+						card: firestore.deleteField(),
 						resets: firestore.increment(1),
 						uid: firestore.deleteField()
 					}, { merge: true });

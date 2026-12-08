@@ -4,9 +4,9 @@ import { baseUrl } from "./baseUrl.js";
 // Game, and the play page adds this one.
 export const LIVE_GAME_ID = "christmas-2026-test-1";
 
-// The Game link, which opens the Join page, or with initials the Player's Card.
-export function playUrl(gameId, initials) {
-	return pageUrl("play/", { game: gameId, player: initials });
+// The Game link, which opens your Card, or the Join page if you haven't Joined.
+export function playUrl(gameId) {
+	return pageUrl("play/", { game: gameId });
 }
 
 // A Game's Boss page, or without a Game the Big Boss page.

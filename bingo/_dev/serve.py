@@ -1,7 +1,8 @@
 # Local test server for bingo. Never touches the live Game:
 # - Every JavaScript file that loads the Firebase SDK from gstatic gets the fake Firestore in bingo/_dev/fake-firebase/
 #   instead, which keeps its data in the browser's localStorage.
-# - The fake firebase-auth.js signs each browser in with its own uid, and the fake Firestore takes any password.
+# - The fake firebase-auth.js keeps Accounts (name and password) in the browser too, and the fake Firestore takes any
+#   password and doesn't enforce firestore.rules.
 # Files are read on every request, so edits show up on reload.
 #
 #   python bingo/_dev/serve.py                       serves this working copy on http://127.0.0.1:8710/bingo/

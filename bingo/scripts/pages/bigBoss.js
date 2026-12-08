@@ -5,7 +5,7 @@ import { app, element } from "../ui/dom.js";
 import { bossGameEntry } from "../ui/gameList.js";
 import { askPassword } from "../ui/passwordForm.js";
 
-// The Big Boss page, /bingo/boss/ without a Game. Asks for the Big Boss Password unless this device is already the
+// The Big Boss page, /bingo/boss/ without a Game. Asks for the Big Boss Password unless this Account is already the
 // Big Boss, then lists every Game, Archived ones included, with its Boss page, its Game link and a way to set its Boss
 // Password, and links to Create Game.
 export async function initBigBoss() {

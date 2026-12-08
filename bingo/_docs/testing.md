@@ -2,7 +2,7 @@
 
 ## The live Game is off limits
 
-The real Firestore holds the live Game. Opening a Card page publishes that device's own Ticks as the Player's Score, which can wipe a real Score, and the Boss page's buttons change the live Game. Test against the fake Firestore. Reading live data is fine (see [Seeding](#seeding-from-the-live-game)).
+The real Firestore holds the live Game. Opening a Card page can publish the Player's Score, which can wipe a real one, and the Boss page's buttons change the live Game. Test against the fake Firestore. Reading live data is fine (see [Seeding](#seeding-from-the-live-game)).
 
 ## Local test server
 
@@ -22,7 +22,7 @@ Run the server attached while you test it yourself. Run it detached only when th
 
 - It implements only what bingo calls today, including `query` with `where` (`==` and `in` only) and `orderBy`, `collectionGroup`, `getDocs`, `deleteDoc`, `ref` on snapshots (with `parent`), and `doc(collectionRef)` for an auto-ID. When the code starts calling another SDK function, add it to the fake, matching the real SDK's behaviour. It needs no indexes, so a query the real Firestore would refuse without a composite or collection-group index still works here.
 - It ignores `firestore.rules`, so any password unlocks the Boss and Big Boss pages, and a claimed Card can be written by anyone. Test the rules on the [emulator](#rule-tests).
-- The fake `firebase-auth.js` keeps one uid per browser in localStorage under `fake-auth-uid`. To act as another device, set it to another value and reload; set it back to return. A second browser canvas doesn't share the first one's localStorage, so it is a separate, empty database. To drive two pages on one database, open the second in a same-origin `<iframe>`.
+- The fake `firebase-auth.js` keeps the signed-in uid in localStorage under `fake-auth-uid` and its email under `fake-auth-email`; Accounts and their passwords live under `fake-auth-accounts`. It throws the real SDK's error codes. To act as another Account, Sign out in the Lobby and sign in or create one. To act as an anonymous device from before Accounts (to test linking and moving Ticks over), remove `fake-auth-email` and set `fake-auth-uid` alone, then reload. A second browser canvas doesn't share the first one's localStorage, so it is a separate, empty database. To drive two pages on one database, or two devices of one Account, open the second in a same-origin `<iframe>`; it shares the sign-in too.
 - Start over with `localStorage.removeItem("fake-firestore")`, which also drops the unlocks (they are documents), or by clearing the site data.
 
 ## Seeding from the live Game
@@ -57,12 +57,16 @@ Node imports `bingo/scripts/domain/*.js` directly, so pure logic can be compared
 
 ## Rule tests
 
-The fake ignores the rules, so test `bingo/firestore.rules` on the Firestore emulator, from a temp folder outside the repo. It needs Java 21 (for example Eclipse Temurin).
+The fake ignores the rules, so `bingo/_dev/rules-test/` tests `bingo/firestore.rules` on the Firestore emulator. It needs Java 21 (for example Eclipse Temurin).
 
-1. In the temp folder: `npm init -y`, set `"type": "module"`, then `npm install firebase-tools @firebase/rules-unit-testing firebase`.
-2. `firebase.json` there: `{ "firestore": { "rules": "<repo>/bingo/firestore.rules" }, "emulators": { "firestore": { "port": 8181 }, "ui": { "enabled": false } } }`.
-3. Write `node:test` tests with `initializeTestEnvironment`, `assertSucceeds` and `assertFails`: for every row of design.md's field table and read rules, the role allowed and everyone else denied, plus wrong-password unlocks. Seed with `withSecurityRulesDisabled`; it returns nothing, so collect data inside its callback. Each `authenticatedContext(uid).firestore()` call is a new instance, so a transaction must use one instance throughout.
-4. Run, with Java on the path: `npx firebase emulators:exec --only firestore --project bingo-rules-test "node --test rules.test.mjs"`. If port 8181 is taken, an earlier emulator is still running: stop its `java` process.
+1. Once per clone, in that folder: `npm install`. `node_modules` and the emulator's `*-debug.log` are ignored; the emulator itself is cached in `~/.cache/firebase/emulators`.
+2. Run, with Java on the path: `npm test`. If port 8181 is taken, an earlier emulator is still running: stop its `java` process.
+
+`rules.test.mjs` reads `../../firestore.rules` itself and passes it to `initializeTestEnvironment`, since `firebase.json` can't point outside its own folder. It covers every row of design.md's field table and read rules: the role allowed and everyone else denied, plus wrong-password unlocks. Each phase that changes the rules adds its tests there.
+
+- Sign in as an Account with `authenticatedContext(uid, { email: "<name>@<ACCOUNT_DOMAIN>" })`; `unauthenticatedContext()` and contexts without that email must fail everywhere.
+- Seed with `withSecurityRulesDisabled`; it returns nothing, so collect data inside its callback.
+- Each `authenticatedContext(uid).firestore()` call is a new instance, so a transaction must use one instance throughout.
 
 ## Lint
 
