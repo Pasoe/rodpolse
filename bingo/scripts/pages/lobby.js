@@ -50,8 +50,9 @@ export async function initLobby() {
 		listOrShow((games) => games.listMine(), myNote, "My Games are")
 	]);
 	const shown = listed.filter(({ id }) => id !== LIVE_GAME_ID);
+	// The live Game has no createdAt, so the Lobby query misses it; it is the oldest, so it goes last.
 	if (live && LOBBY_STATUSES.includes(live.status)) {
-		shown.unshift({ id: LIVE_GAME_ID, game: live });
+		shown.push({ id: LIVE_GAME_ID, game: live });
 	}
 	list.replaceChildren(...shown.map(({ id, game }) => {
 		const link = element("a", "", game.title || "Untitled Game");
