@@ -13,17 +13,18 @@ Made with the user. Change them only with the user.
 | Decision | Why |
 |---|---|
 | Stay on the current stack: vanilla JS ES modules, no bundler or framework, Firestore, GitHub Pages | Deploying stays "push to `main`". |
-| Bosses unlock with passwords, no accounts. From phase 2, Firestore rules check them against hashes no client can read | The user's choice. Client-side checks can't stop anyone writing to Firestore from the dev tools. |
+| Bosses unlock with passwords, no accounts. Firestore rules check them against hashes no client can read (phase 2) | The user's choice. Client-side checks can't stop anyone writing to Firestore from the dev tools. |
 | Every device signs in anonymously and silently (phase 2) | Gives each device a uid for the rules to check. |
 | Migrate the live Game in place (phase 1) | Keeps its Cards, Ticks and Scores. |
 | Only the Big Boss creates Games until phase 4, then any device | Opening up must be a one-line rules change: `canCreateGame()`. |
-| A Game's link is its invite; the team Password goes away (phase 2) | Auto-IDs are unguessable. |
+| A Game's link is its invite; the team Password is gone (phase 2) | Auto-IDs are unguessable. |
+| A Player's Card publishes only from the device that Claimed it; a Boss Releases it to move it (phase 2) | Stops anyone overwriting someone else's Score. Release also Resets the Player, as the user chose. |
 
 ## Architecture
 
-`bingo/scripts/` holds native ES modules. Every page loads `scripts/main.js` as `<script type="module">`, and `main.js` picks the page from its `<meta name="bingo-page">`: `play` (the Join page and the Cards) or `boss`. Layers, inside out:
+`bingo/scripts/` holds native ES modules. Every page loads `scripts/main.js` as `<script type="module">`, and `main.js` picks the page from its `<meta name="bingo-page">`: `play` (the Join page and the Cards) or `boss` (a Game's Boss page, or the Big Boss page without `?game=`). Layers, inside out:
 
-- `domain/`: pure game logic (dealing, scoring, ranking, and later statuses and permissions). No DOM, no Firebase; Node can import it directly.
+- `domain/`: pure game logic (dealing, scoring, ranking, statuses and permissions). No DOM, no Firebase; Node can import it directly.
 - `data/`: the only code that touches Firebase or device storage. Pages get plain objects (times in milliseconds), never Firestore types. `data/gameStore.js` documents what is stored.
 - `ui/`: DOM building. The decorations (garland, Sausage Rain, shake) are self-contained there.
 - `pages/`: one module per page, wiring the rest together.
@@ -69,29 +70,39 @@ bigBosses/{uid}                    { keyHash }         phase 2
   - The Leaderboard and Tick Counts ignore Players from older rounds; the Boss page lists them with no Score.
 - **Reset of one Player**: Score fields cleared and `resets + 1`. The Card clears itself when it sees a higher `resets` than it saved.
 - **Ended**: Cards can still be Ticked, but publish nothing until the Game resumes, then publish their current state.
+- **Claim**: Join sets the Player's `uid` to the joining device's. Opening a Card whose Player has no `uid` (Players from before phase 2, or Released ones) Claims it in a transaction. A Card whose `uid` is another device's shows a message instead and publishes nothing.
+- **Release**: a Reset that also deletes `uid`. A Card left open on the old device sees its `uid` go, stops publishing and asks for a reload; the next device to open the Card Claims it.
 
-## Permissions (phase 2 onwards)
+## Permissions
 
+- **Auth**: `data/auth.js` signs every device in anonymously before any Firestore use; the uid lasts as long as the browser's site data.
 - **Hashes**: SHA-256 hex of `bingo-boss|<gameId>|<password>` for a Game's Boss Password, and of `bingo-big-boss|<password>` for the Big Boss Password, with the password trimmed.
-- **Unlocking**: the device writes `games/{gameId}/bosses/{uid}` (or `bigBosses/{uid}`) holding the hash of what was typed. The rules allow it only if it equals the secret's `keyHash`; `get()` inside rules ignores read rules. The device stays unlocked, and anyone who knows the Boss Password can become a co-Boss or recover on a new device.
+- **Unlocking** (`data/bosses.js`): the device writes `games/{gameId}/bosses/{uid}` (or `bigBosses/{uid}`) holding the hash of what was typed. The rules allow it only if it equals the secret's `keyHash`; `get()` inside rules ignores read rules. A refused write means a wrong password. The device stays unlocked, and anyone who knows the Boss Password can become a co-Boss or recover on a new device. Changing the Boss Password doesn't lock out devices already unlocked.
 - **Checks**: `canManage(gameId)` = `exists(bosses/{uid}) || exists(bigBosses/{uid})`. `canCreateGame()` = Big Boss until phase 4, then any signed-in device.
 - `scripts/domain/permissions.js` mirrors the rules, so the UI only shows what is allowed. The rules are the security boundary.
+- The Big Boss page (`/bingo/boss/`) sets a Boss Password for a Game that has none; a Boss changes it from the Game's Boss page. `secrets/bigBoss` is created by hand from `set-password.ps1 -BigBoss`.
 
 Which fields each role may change:
 
 | Field | Who |
 |---|---|
-| `createdBy`, `seed` | nobody after creation |
+| `createdBy`, `seed`, `schemaVersion` | nobody after creation |
 | `items`, `instantBingoItems`, `freeSquare` | a Boss, only while Draft |
 | `status`, `round`, `title`, `visibility` | a Boss |
-| `seats` | a Boss, or anyone Joining: `+ 1` in the same batch that creates their Player with `seat` = the old value |
-| `secrets/boss` | a Boss (changing the Boss Password) |
-| Player `uid`, `seat` | set once on Join or first claim; only a Boss can Release |
-| Player Score fields | the claiming uid, while Running and in the current round; a Boss for Resets and test data |
+| `seats` | anyone Joining: `+ 1` in the same transaction that creates their Player with `seat` = the old value |
+| `secrets/boss` | a Boss (changing the Boss Password), or the Big Boss (setting the first one) |
+| Player `seat`, `joinedAt` | set once on Join |
+| Player `uid` | set on Join or Claim, only to the writing device's own uid; only a Boss removes it (Release) |
+| Player Score fields | the claiming uid, while Running and in the current round; a Boss for Resets, Releases and test data |
 
-Reads: anyone may `get` a Game by its ID. `list` queries are allowed only for listed Games, Games you are a Boss of, or the Big Boss, so unlisted Games can't be enumerated. `secrets` are never readable; `bosses/{uid}` and `bigBosses/{uid}` only by that uid (phase 4 widens `bosses/` to a Game's Bosses).
+Reads: anyone may `get` a Game or read its Players. `list` queries on Games are allowed only for listed Games or the Big Boss, so unlisted Games can't be enumerated; a Boss reaches their Games by link. `secrets` are never readable; `bosses/{uid}` and `bigBosses/{uid}` only by that uid (phase 4 widens `bosses/` to a Game's Bosses).
 
-Known limits, accepted for a team game: a weak password can be guessed by scripting many attempts, since Firestore has no rate limit. The old Boss Password hash is public in git history, so the Big Boss Password must be a new one.
+Known limits, accepted for a team game:
+
+- A weak password can be guessed by scripting many attempts, since Firestore has no rate limit.
+- The old Boss Password hash is public in git history, so the Big Boss Password must be a new one.
+- Anyone signed in can count `seats` up by one without creating a Player, which only skips a Seat: the Game's rule can't see the Player document's ID to check it.
+- A Player from before phase 2 is Claimed by whichever device opens their Card first.
 
 ## Routing
 
@@ -99,20 +110,21 @@ Known limits, accepted for a team game: a weak password can be guessed by script
 |---|---|---|
 | `/bingo/play/?game=ID` | Join: enter initials | phase 1 |
 | `/bingo/play/?game=ID&player=INITIALS` | Card | phase 1 |
-| `/bingo/boss/?game=ID` | Boss page for one Game | phase 1 |
+| `/bingo/boss/?game=ID` | Boss page for one Game, behind its Boss Password | phase 1 |
 | `/bingo/<initials>/` | redirect to that Player's Card in the live Game | phase 1 |
 | `/bingo/` | redirect to the live Game; the Lobby from phase 3 | phase 1 |
-| `/bingo/boss/` | redirect to the live Game's Boss page; the Big Boss page from phase 2, listing every Game from phase 3 | phase 1 |
+| `/bingo/boss/` | Big Boss page, behind the Big Boss Password; lists every Game from phase 3 | phase 2 |
 | `/bingo/new/` | Create Game | phase 3 |
 
-The redirects keep the live Game's ID in one place, `LIVE_GAME_ID` in `scripts/routes.js`. `/bingo/` and `/bingo/<initials>/` are `<meta http-equiv="refresh">` pages (with a link) to `play/` and `play/?player=<initials>`; `main.js` sends `play/` and `boss/` without `?game=` on to the live Game. A play page for a Game without `schemaVersion` says "This Game isn't ready yet"; a missing Game says there is none.
+The redirects keep the live Game's ID in one place, `LIVE_GAME_ID` in `scripts/routes.js`. `/bingo/` and `/bingo/<initials>/` are `<meta http-equiv="refresh">` pages (with a link) to `play/` and `play/?player=<initials>`; `main.js` sends `play/` without `?game=` on to the live Game, and shows the Big Boss page for `boss/` without `?game=`. A play page for a Game without `schemaVersion` says "This Game isn't ready yet"; a missing Game says there is none.
 
 ## Firestore rules
 
 - They live in `bingo/firestore.rules`. There is no CLI deploy: the user pastes the file into the Firebase console (Firestore Database → Rules → Publish), so tell the user whenever it changes.
-- One clause per kind of write (Migrate, status, Reset game, Join, Score, Reset), each checking the request's own data before it fetches any document, so a write only spends access calls in the clause it matches.
-- Deploy order: the rules must accept what both the deployed code and the new code write, unless a phase plans a cutover (phase 1 does). Publish the rules first, then push the code. Pages left open from before keep running the old code until they are reloaded.
-- Limits: 10 `get()`/`getAfter()`/`exists()` calls per write and 20 per batch or transaction. Each write in a batch counts its own calls, even of a document another write in the batch already fetched ([Firebase's example](https://firebase.google.com/docs/firestore/manage-data/transactions#security_rules_limits)); only repeats within one write's evaluation may be cached. The phase 1 Migrate batch (the Game and 14 Players) therefore makes one call per Player write.
+- One clause per kind of write (status, Reset game, edit, Join, Claim, Score, Reset and Release, unlock), each checking the request's own data before it fetches any document, so a write only spends access calls in the clause it matches.
+- Tested on the Firestore emulator, see [testing.md](testing.md#rule-tests).
+- Deploy order: the rules must accept what both the deployed code and the new code write, unless a phase plans a cutover (phases 1 and 2 do). Publish the rules first, then push the code. Pages left open from before keep running the old code until they are reloaded.
+- Limits: 10 `get()`/`getAfter()`/`exists()` calls per write and 20 per batch or transaction. Each write in a batch counts its own calls, even of a document another write in the batch already fetched ([Firebase's example](https://firebase.google.com/docs/firestore/manage-data/transactions#security_rules_limits)); only repeats within one write's evaluation may be cached. A Boss's Score write can take 3 calls (two `exists()` and the Game), so the Boss page writes test data in one batch per Player, committed together.
 
 ## Words
 

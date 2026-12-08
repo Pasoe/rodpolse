@@ -8,18 +8,22 @@ import { connectFirestore } from "./firebase.js";
 // schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from, the Game Status, the current
 // Round and the next free Seat. A Game without schemaVersion is from before phase 1, and isn't ready to be played.
 //
-// Each Player has a document games/<gameId>/players/<initials> holding { seat, round, joinedAt, score, ticksToGo,
-// instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt }: their Seat, the Round their Score belongs
-// to, when they Joined, whether the Instant Bingo is Ticked, the server time each Score was reached, how many times the
-// Boss has Reset the Player, the Ticked Squares' Items for the Tick Counts, and when their Score was last published.
+// Each Player has a document games/<gameId>/players/<initials> holding { uid, seat, round, joinedAt, score, ticksToGo,
+// instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt }: the device that claimed their Card, their
+// Seat, the Round their Score belongs to, when they Joined, whether the Instant Bingo is Ticked, the server time each
+// Score was reached, how many times the Boss has Reset the Player, the Ticked Squares' Items for the Tick Counts, and
+// when their Score was last published. A Player without uid is unclaimed: Released, or from before phase 2.
 //
 // Games and Players are handed out as plain objects, with times in milliseconds.
 export async function connectGame(gameId) {
-	const { firestore, db } = await connectFirestore();
+	const { firestore, db, uid } = await connectFirestore();
 	const gameDoc = firestore.doc(db, "games", gameId);
 	const players = firestore.collection(gameDoc, "players");
 
 	return {
+		// This device's uid.
+		uid,
+
 		// The Game, or null if there is none with this ID.
 		async loadGame() {
 			return toGame((await firestore.getDoc(gameDoc)).data());
@@ -57,9 +61,27 @@ export async function connectGame(gameId) {
 				if (!game?.isMigrated || !canJoin(game.status)) {
 					throw new Error("This Game can't be joined.");
 				}
-				transaction.set(playerDoc, { score: 0, seat: game.seats, round: game.round, joinedAt: firestore.serverTimestamp() });
+				transaction.set(playerDoc, { score: 0, seat: game.seats, round: game.round, joinedAt: firestore.serverTimestamp(), uid });
 				transaction.update(gameDoc, { seats: game.seats + 1 });
 				return true;
+			});
+		},
+
+		// Claims an unclaimed Player's Card for this device. Resolves to the uid of the device the Card belongs to now,
+		// which is someone else's if it was already claimed, or null if there is no such Player.
+		claim(initials) {
+			const playerDoc = firestore.doc(players, initials);
+			return firestore.runTransaction(db, async (transaction) => {
+				const snapshot = await transaction.get(playerDoc);
+				if (!snapshot.exists()) {
+					return null;
+				}
+				const owner = snapshot.data().uid;
+				if (owner) {
+					return owner;
+				}
+				transaction.update(playerDoc, { uid });
+				return uid;
 			});
 		},
 
@@ -121,6 +143,18 @@ export async function connectGame(gameId) {
 						reachedAt: firestore.deleteField(),
 						ticked: firestore.deleteField(),
 						resets: firestore.increment(1)
+					}, { merge: true });
+				},
+				// A Reset that also unclaims the Card, so another device can claim it, keeping the Seat.
+				releasePlayer(player) {
+					batch.set(firestore.doc(players, player), {
+						score: 0,
+						ticksToGo: firestore.deleteField(),
+						instantBingo: firestore.deleteField(),
+						reachedAt: firestore.deleteField(),
+						ticked: firestore.deleteField(),
+						resets: firestore.increment(1),
+						uid: firestore.deleteField()
 					}, { merge: true });
 				},
 				// Replaces what a Card publishes in the given Round, reachedAt and ticked included, but keeps resets.

@@ -628,6 +628,15 @@ summary.leaderboard-title {
 	font-size: 0.85rem;
 }
 
+.player-actions {
+	display: flex;
+	gap: 6px;
+}
+
+.boss-action.change-password {
+	grid-column: 1 / -1;
+}
+
 .boss-action {
 	padding: 10px;
 }

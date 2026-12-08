@@ -7,11 +7,11 @@ Bingo for the team's Christmas party. Squares hold things that might happen at t
 ### Games
 
 **Game**:
-One bingo game, with its own Item Pool, Instant Bingo Pool, Free Square, Players and Leaderboard, run by the Boss.
+One bingo game, with its own Item Pool, Instant Bingo Pool, Free Square, Players, Leaderboard and Boss Password, run by its Bosses.
 _Avoid_: match, session
 
 **Game link**:
-The link to a Game's Join page, which the Boss shares with the Players.
+The link to a Game's Join page, which the Boss shares with the Players. Anyone with the link can Join; no password is needed.
 _Avoid_: invite link
 
 **Game Status**:
@@ -37,15 +37,24 @@ _Avoid_: user, participant
 **Roster**:
 The Players of a Game, by their initials, in Seat order.
 
-**Password**:
-The word shared within the team that unlocks the game. Each device asks for it once.
-
 **Boss**:
-The person running the game, who can Reset Players.
+A person running a Game, who can End, resume and Reset it, and Reset and Release its Players. A Game can have several Bosses: anyone who unlocks its Boss page.
 _Avoid_: admin
 
 **Boss Password**:
-A second word, known only to the Boss, that unlocks the Boss's page. It is not the same as the Password.
+The word, one per Game, that unlocks that Game's Boss page. A device stays unlocked once the password is right, even after the Boss Password changes.
+
+**Big Boss**:
+The site owner, who is a Boss of every Game and sets a Game's first Boss Password.
+
+**Big Boss Password**:
+The word that unlocks the Big Boss page and makes a device the Big Boss.
+
+**Claim**:
+The first device to open a Player's Card taking it. Only that device publishes the Player's Score; any other device opening the Card is asked to get the Boss to Release it.
+
+**Release**:
+The Boss freeing a Player's Card from the device that Claimed it, so another device can Claim it. It also Resets the Player.
 
 **Reset**:
 The Boss clearing a Player's Ticks and setting their Score back to 0. A closed Card is cleared the next time it is opened.

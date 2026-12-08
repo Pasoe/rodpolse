@@ -8,8 +8,8 @@ import { renderStandings } from "./standings.js";
 // device keeps its own Ticks; the published Items are only counted.
 // While the Game has Ended the Leaderboard is final: Cards can still be Ticked, but nothing is published.
 // store comes from connectGame(). On a Card page, own holds the Player, a callback for their standing, one for the
-// Tick Counts, and syncCard, which gets the Game's Round and the Player's resets and returns the Card's new evaluate()
-// result if it had to clear the Card.
+// Tick Counts, syncCard, which gets the Game's Round and the Player's resets and returns the Card's new evaluate()
+// result if it had to clear the Card, and onReleased, called when the Player no longer belongs to this device.
 // Returns a function that publishes the Player's latest evaluate() result.
 export function showLeaderboard(container, store, own) {
 	const player = own?.player;
@@ -49,6 +49,13 @@ export function showLeaderboard(container, store, own) {
 		list.hidden = shown.length === 0;
 		if (own) {
 			const data = players.get(player);
+			// Released by the Boss, so the Card belongs to no device, or another has claimed it: stop publishing.
+			if (data?.uid !== store.uid) {
+				publish = null;
+				latest = null;
+				own.onReleased();
+				return;
+			}
 			own.onStanding(standings.find((standing) => standing.initials === player));
 			own.onTickCounts(countTicks(roster, current));
 			const cleared = own.syncCard({ round: game.round, resets: data?.resets ?? 0 });

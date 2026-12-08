@@ -10,12 +10,9 @@ The real Firestore holds the live Game. Opening a Card page publishes that devic
 python bingo/_dev/serve.py            # http://127.0.0.1:8710/bingo/
 ```
 
-It serves the working copy, so a reload picks up edits, with two swaps:
+It serves the working copy, so a reload picks up edits. Every `.js` file that loads the Firebase SDK from gstatic loads the fake from `bingo/_dev/fake-firebase/` instead.
 
-- Every `.js` file that loads the Firebase SDK from gstatic loads the fake from `bingo/_dev/fake-firebase/` instead.
-- `game.json`, while it exists, gets test passwords: `test` for Players and `boss` for the Boss page.
-
-When a phase changes what these swaps patch (phase 2 replaces both passwords and adds Firebase Auth), update `serve.py` in the same change. `--root <folder>` serves another tree holding `bingo/`, for [comparing versions](#comparing-against-an-earlier-commit), and `--port` picks the port.
+When a phase changes what `serve.py` patches, update it in the same change. `--root <folder>` serves another tree holding `bingo/`, for [comparing versions](#comparing-against-an-earlier-commit), and `--port` picks the port.
 
 Run the server attached while you test it yourself. Run it detached only when the user wants to try it by hand, and stop it when they are done.
 
@@ -23,9 +20,10 @@ Run the server attached while you test it yourself. Run it detached only when th
 
 `bingo/_dev/fake-firebase/` fakes the slice of the Firebase SDK that bingo calls, with Firestore's write semantics (`merge: true` merges nested maps key by key; `mergeFields` replaces whole fields). Its data lives in localStorage under `fake-firestore`, so each browser origin is its own database, data survives reloads, and writes reach the other tabs of the same origin.
 
-- It implements only what bingo calls today. When the code starts calling another SDK function (`query`, `firebase-auth.js`, ...), add it to the fake, matching the real SDK's behaviour.
-- It ignores `firestore.rules`. Phase 2 sets up rule testing.
-- Start over with `localStorage.removeItem("fake-firestore")`, which keeps the unlocked Passwords, or by clearing the site data.
+- It implements only what bingo calls today. When the code starts calling another SDK function (`query`, ...), add it to the fake, matching the real SDK's behaviour.
+- It ignores `firestore.rules`, so any password unlocks the Boss and Big Boss pages, and a claimed Card can be written by anyone. Test the rules on the [emulator](#rule-tests).
+- The fake `firebase-auth.js` keeps one uid per browser in localStorage under `fake-auth-uid`. To act as another device, set it to another value and reload; set it back to return. A second browser canvas doesn't share the first one's localStorage, so it is a separate, empty database. To drive two pages on one database, open the second in a same-origin `<iframe>`.
+- Start over with `localStorage.removeItem("fake-firestore")`, which also drops the unlocks (they are documents), or by clearing the site data.
 
 ## Seeding from the live Game
 
@@ -42,7 +40,7 @@ The REST API returns typed fields (`integerValue`, `timestampValue`, `arrayValue
 
 In the browser canvas, run checks with `evaluate_javascript`:
 
-- Override `window.confirm` and `window.prompt` before clicking the Boss page's buttons.
+- Override `window.confirm` and `window.prompt` before clicking the Boss page's buttons. A real dialog blocks the page and every later browser call; only opening a new canvas gets past it.
 - Replace `Math.random` with a seeded generator to make test data repeatable.
 - Pass `timeout_ms` to scripts that wait.
 - Navigating ends a script: navigate with `navigate_page`, then continue in a new script.
@@ -56,6 +54,15 @@ For refactors, a side-by-side run proves behaviour unchanged:
 3. Run the same scripts on both and compare page text, button states and the `fake-firestore` contents, with times masked.
 
 Node imports `bingo/scripts/domain/*.js` directly, so pure logic can be compared against the old commit's functions without a browser.
+
+## Rule tests
+
+The fake ignores the rules, so test `bingo/firestore.rules` on the Firestore emulator, from a temp folder outside the repo. It needs Java 21 (for example Eclipse Temurin).
+
+1. In the temp folder: `npm init -y`, set `"type": "module"`, then `npm install firebase-tools @firebase/rules-unit-testing firebase`.
+2. `firebase.json` there: `{ "firestore": { "rules": "<repo>/bingo/firestore.rules" }, "emulators": { "firestore": { "port": 8181 }, "ui": { "enabled": false } } }`.
+3. Write `node:test` tests with `initializeTestEnvironment`, `assertSucceeds` and `assertFails`: for every row of design.md's field table and read rules, the role allowed and everyone else denied, plus wrong-password unlocks. Seed with `withSecurityRulesDisabled`; it returns nothing, so collect data inside its callback. Each `authenticatedContext(uid).firestore()` call is a new instance, so a transaction must use one instance throughout.
+4. Run, with Java on the path: `npx firebase emulators:exec --only firestore --project bingo-rules-test "node --test rules.test.mjs"`. If port 8181 is taken, an earlier emulator is still running: stop its `java` process.
 
 ## Lint
 

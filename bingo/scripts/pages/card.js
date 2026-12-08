@@ -6,6 +6,7 @@ import { buildCardView, fitText, renderState, renderTickCounts } from "../ui/car
 import { observeSize } from "../ui/dom.js";
 import { mountGarland } from "../ui/garland.js";
 import { showLeaderboard } from "../ui/leaderboard.js";
+import { showMessage } from "../ui/page.js";
 import { RAIN_SAUSAGES, createSausageSky } from "../ui/sausageSky.js";
 import { createShake } from "../ui/shake.js";
 import { createToast } from "../ui/toast.js";
@@ -44,13 +45,20 @@ export function initCard(store, game, player, data) {
 	document.title = `${player.toUpperCase()} – ${game.title}`;
 	syncCard({ round: game.round, resets: data.resets ?? 0 });
 	renderState(view, ticks.ticked, evaluate(ticks));
+	let isReleased = false;
 	const publishScore = showLeaderboard(view.leaderboard, store, {
 		player,
 		onStanding: (standing) => {
 			view.ownRank.textContent = `#${standing.rank}`;
 		},
 		onTickCounts: (counts) => renderTickCounts(view, squares, counts),
-		syncCard
+		syncCard,
+		onReleased: () => {
+			if (!isReleased) {
+				isReleased = true;
+				showMessage(`The Boss Released ${player.toUpperCase()}'s Card from this device. Reload this page to play it here again.`);
+			}
+		}
 	});
 	publishScore(evaluate(ticks));
 

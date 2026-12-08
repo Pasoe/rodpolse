@@ -25,7 +25,13 @@ export async function initPlay(gameId, initials) {
 	if (initials && isValidInitials(initials)) {
 		const data = await store.loadPlayer(initials);
 		if (data) {
-			initCard(store, game, initials, data);
+			// Claiming may find the Card claimed meanwhile, by another device or this one in another tab.
+			const owner = data.uid ?? await store.claim(initials);
+			if (owner !== store.uid) {
+				showMessage(`${initials.toUpperCase()}'s Card is open on another device. To play it here, ask the Boss to Release it, then reload this page.`);
+				return;
+			}
+			initCard(store, game, initials, { ...data, uid: owner });
 			return;
 		}
 	}

@@ -1,7 +1,7 @@
 import { baseUrl } from "./baseUrl.js";
 
-// The Game that /bingo/, /bingo/<initials>/ and /bingo/boss/ lead to. Those send visitors to play/ or boss/ without a
-// Game, and the pages there add this one.
+// The Game that /bingo/ and /bingo/<initials>/ lead to, and the Big Boss page shows. Those send visitors to play/
+// without a Game, and the play page adds this one.
 export const LIVE_GAME_ID = "christmas-2026-test-1";
 
 // The Game link, which opens the Join page, or with initials the Player's Card.

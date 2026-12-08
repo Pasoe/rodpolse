@@ -1,50 +1,74 @@
 rules_version = '2';
 
 // Paste into Firebase console > Firestore Database > Rules, then Publish.
-// The bingo Games (bingo/scripts/data/gameStore.js says what is stored): anyone can read, and writes are only checked
-// for shape, with a clause for each kind of write the pages make. The Boss Password is only checked in the browser, so
-// these rules can't tell the Boss apart from anyone else.
+// The bingo Games (bingo/scripts/data/gameStore.js says what is stored, bingo/_docs/design.md who may change what).
+// Every device signs in anonymously. Bosses unlock a Game by writing the hash of its Boss Password to
+// games/{game}/bosses/{uid}, which is only allowed if it matches games/{game}/secrets/boss; the Big Boss likewise to
+// bigBosses/{uid} against secrets/bigBoss. Secrets are never readable.
 // get(), getAfter() and exists() are limited to 10 calls per write and 20 per batch or transaction, and every write
 // counts its own calls, even of a document another write in the batch fetched. So each clause checks the request's own
-// data before fetching the Game, and each Player write in the Migrate batch fetches it once.
+// data before it fetches anything, a Card's own Score write checks its uid before asking whether it's a Boss, and the
+// Boss page writes test data one batch per Player.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
     function gamePath(game) {
       return /databases/$(database)/documents/games/$(game);
     }
 
+    function isBigBoss() {
+      return exists(/databases/$(database)/documents/bigBosses/$(request.auth.uid));
+    }
+
+    // A Boss of the Game or the Big Boss. Mirrored by scripts/domain/permissions.js.
+    function canManage(game) {
+      return exists(/databases/$(database)/documents/games/$(game)/bosses/$(request.auth.uid)) || isBigBoss();
+    }
+
+    // Who may create a Game: the Big Boss until phase 4, then any signed-in device. Phase 3 uses it.
+    function canCreateGame() {
+      return isBigBoss();
+    }
+
+    // A secret or an unlock: only a SHA-256 hex hash, plus the uid for bosses.
+    function isKeyHash(data, keys) {
+      return data.keys().hasOnly(keys)
+        && data.keyHash is string
+        && data.keyHash.matches('[0-9a-f]{64}');
+    }
+
+    match /secrets/{secret} {
+      allow read, write: if false;
+    }
+
+    // Unlocking as the Big Boss: the hash of what was typed must match secrets/bigBoss.
+    match /bigBosses/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && isKeyHash(request.resource.data, ['keyHash'])
+        && request.resource.data.keyHash == get(/databases/$(database)/documents/secrets/bigBoss).data.keyHash;
+    }
+
     match /games/{game} {
-      allow read: if true;
-      allow create: if isMigrate();
-      allow update: if isMigrate() || isStatusChange() || isResetGame() || isSeatTaken();
+      allow get: if true;
+      // Unlisted Games can't be enumerated; Bosses reach their Games by ID.
+      allow list: if resource.data.get('visibility', 'unlisted') == 'listed' || (signedIn() && isBigBoss());
+      allow update: if signedIn()
+        && (isSeatTaken() || ((isStatusChange() || isResetGame() || isEdit()) && canManage(game)));
 
-      // Migrate, from the Boss page: the Game's definition, its Status from the ended flag it replaces, Round 0, seats
-      // counting the Roster, and schemaVersion 1, while it has no schemaVersion.
-      function isMigrate() {
-        let data = request.resource.data;
-        let wasEnded = resource != null && resource.data.get('ended', false) == true;
-        return (resource == null || !('schemaVersion' in resource.data))
-          && data.keys().hasOnly(['title', 'freeSquare', 'items', 'instantBingoItems', 'seed', 'status', 'round', 'seats', 'schemaVersion'])
-          && data.schemaVersion == 1
-          && data.title is string
-          && data.freeSquare is string
-          && data.items is list
-          && data.instantBingoItems is list
-          && data.seed is string
-          && data.status == (wasEnded ? 'ended' : 'running')
-          && data.round == 0
-          && data.seats is int
-          && data.seats >= 0;
-      }
-
-      // End and Resume. Phase 3 adds Draft and Archived.
+      // draft → running ⇄ ended → archived, as in scripts/domain/game.js.
       function isStatusChange() {
         let stored = resource.data;
         let updated = request.resource.data;
         return 'schemaVersion' in stored
           && updated.diff(stored).affectedKeys().hasOnly(['status'])
-          && ((stored.status == 'running' && updated.status == 'ended')
-            || (stored.status == 'ended' && updated.status == 'running'));
+          && ((stored.status == 'draft' && updated.status == 'running')
+            || (stored.status == 'running' && updated.status == 'ended')
+            || (stored.status == 'ended' && updated.status in ['running', 'archived']));
       }
 
       // Reset game: the next Round, and Running again.
@@ -58,7 +82,23 @@ service cloud.firestore {
           && stored.status in ['running', 'ended'];
       }
 
-      // Join takes the next free Seat. The new Player's clause checks that both happen in one transaction.
+      // The title and visibility, and while Draft the Pools and Free Square too: later edits would reshuffle every Card.
+      function isEdit() {
+        let stored = resource.data;
+        let updated = request.resource.data;
+        let changed = updated.diff(stored).affectedKeys();
+        return 'schemaVersion' in stored
+          && (changed.hasOnly(['title', 'visibility'])
+            || (stored.status == 'draft' && changed.hasOnly(['title', 'visibility', 'items', 'instantBingoItems', 'freeSquare'])))
+          && updated.title is string
+          && updated.get('visibility', 'unlisted') in ['unlisted', 'listed']
+          && updated.items is list
+          && updated.instantBingoItems is list
+          && updated.freeSquare is string;
+      }
+
+      // Join takes the next free Seat, by anyone. The new Player's clause checks that both happen in one transaction;
+      // this side can't, as it doesn't know the Player's initials.
       function isSeatTaken() {
         let stored = resource.data;
         let updated = request.resource.data;
@@ -68,15 +108,35 @@ service cloud.firestore {
       }
     }
 
+    // A Game's Boss Password, set by a Boss of the Game or the Big Boss.
+    match /games/{game}/secrets/{secret} {
+      allow read: if false;
+      allow create, update: if signedIn()
+        && secret == 'boss'
+        && isKeyHash(request.resource.data, ['keyHash'])
+        && canManage(game);
+    }
+
+    // Unlocking a Game: the hash of what was typed must match its secrets/boss. getAfter() also sees a secrets/boss
+    // written in the same batch, as when a Game is created.
+    match /games/{game}/bosses/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && isKeyHash(request.resource.data, ['uid', 'keyHash'])
+        && request.resource.data.uid == uid
+        && request.resource.data.keyHash == getAfter(/databases/$(database)/documents/games/$(game)/secrets/boss).data.keyHash;
+    }
+
     match /games/{game}/players/{player} {
       allow read: if true;
-      allow create: if player.matches('[a-z0-9-]+') && isPlayer() && (isMigratePlayer() || isJoin());
-      allow update: if isPlayer() && (isReset() || isMigratePlayer() || isScore());
+      allow create: if signedIn() && player.matches('[a-z0-9-]+') && isPlayer() && isJoin();
+      allow update: if signedIn() && isPlayer() && (isClaim() || isScore() || (isReset() && canManage(game)));
 
       // Every field a Player can hold, and their types.
       function isPlayer() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['seat', 'round', 'joinedAt', 'score', 'ticksToGo', 'instantBingo', 'reachedAt', 'resets', 'ticked', 'publishedAt'])
+        return data.keys().hasOnly(['uid', 'seat', 'round', 'joinedAt', 'score', 'ticksToGo', 'instantBingo', 'reachedAt', 'resets', 'ticked', 'publishedAt'])
           && data.score is int
           && data.score >= 0
           && data.score <= 5
@@ -88,14 +148,25 @@ service cloud.firestore {
           && (!('resets' in data) || (data.resets is int && data.resets >= 0))
           && (!('ticked' in data) || (data.ticked is list && data.ticked.size() <= 24))
           && (!('seat' in data) || (data.seat is int && data.seat >= 0))
-          && (!('round' in data) || (data.round is int && data.round >= 0));
+          && (!('round' in data) || (data.round is int && data.round >= 0))
+          && (!('uid' in data) || data.uid is string);
       }
 
-      // Reset of one Player by the Boss: Score back to 0 without the rest of the Score, and resets counted up by one.
-      // Allowed while the Game has Ended too.
+      // Opening an unclaimed Card claims it for the device.
+      function isClaim() {
+        let data = request.resource.data;
+        return !('uid' in resource.data)
+          && data.diff(resource.data).affectedKeys().hasOnly(['uid'])
+          && data.uid == request.auth.uid;
+      }
+
+      // Reset of one Player by a Boss: Score back to 0 without the rest of the Score, and resets counted up by one.
+      // Release is a Reset that also removes uid, so another device can claim the Card. Allowed while Ended too.
       function isReset() {
         let data = request.resource.data;
-        return data.diff(resource.data).affectedKeys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'resets'])
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'resets', 'uid'])
+          && (!changed.hasAny(['uid']) || !('uid' in data))
           && data.score == 0
           && !('reachedAt' in data)
           && !('instantBingo' in data)
@@ -103,13 +174,14 @@ service cloud.firestore {
           && data.get('resets', 0) == resource.data.get('resets', 0) + 1;
       }
 
-      // Score, from a Card or the Boss's test data: only while the Game is Running, in its current Round, and stamped
-      // with the server time. Stale code never sends publishedAt or round; the time check stops its merge writes, which
-      // would otherwise keep the publishedAt and the new round already stored.
+      // Score, from the Card on the device that claimed it or a Boss's test data: only while the Game is Running, in
+      // its current Round, and stamped with the server time. Stale code never sends publishedAt or round; the time check
+      // stops its merge writes, which would otherwise keep the publishedAt and the new round already stored.
       function isScore() {
         let data = request.resource.data;
         return data.get('publishedAt', null) == request.time
           && data.diff(resource.data).affectedKeys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'round', 'publishedAt'])
+          && (resource.data.get('uid', null) == request.auth.uid || canManage(game))
           && isRunningInRound(data.get('round', null));
       }
 
@@ -118,12 +190,13 @@ service cloud.firestore {
         return stored.get('status', null) == 'running' && scoreRound == stored.get('round', null);
       }
 
-      // Join: a new Player with a Score of 0, in the Game's next free Seat and current Round, in the transaction that
-      // counts the Game's seats up.
+      // Join: a new Player claimed by the joining device, with a Score of 0, in the Game's next free Seat and current
+      // Round, in the transaction that counts the Game's seats up.
       function isJoin() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['score', 'seat', 'round', 'joinedAt'])
+        return data.keys().hasOnly(['score', 'seat', 'round', 'joinedAt', 'uid'])
           && data.score == 0
+          && data.get('uid', null) == request.auth.uid
           && data.get('joinedAt', null) == request.time
           && isNextSeat(data.get('seat', null), data.get('round', null));
       }
@@ -134,30 +207,6 @@ service cloud.firestore {
           && seat == stored.seats
           && joinRound == stored.round
           && getAfter(gamePath(game)).data.seats == seat + 1;
-      }
-
-      // Migrate's Player writes, in the batch that Migrates the Game: a Seat and Round 0 added to a Player, leaving
-      // every other field, the Score included, as it is even while the Game has Ended; or a new Player with a Score of 0.
-      function isMigratePlayer() {
-        let data = request.resource.data;
-        return data.get('round', null) == 0
-          && data.get('seat', null) is int
-          && (resource == null ? isNewMigratedPlayer(data) : isSeatAdded(data))
-          && getAfter(gamePath(game)).data.get('schemaVersion', null) == 1;
-      }
-
-      // Only Join and Migrate give a Player a Seat, so a Player without one is from before Migrate. This costs no
-      // access call, keeping the Migrate batch at one call per Player.
-      function isSeatAdded(data) {
-        return !('seat' in resource.data)
-          && !('round' in resource.data)
-          && data.diff(resource.data).affectedKeys().hasOnly(['seat', 'round']);
-      }
-
-      function isNewMigratedPlayer(data) {
-        return data.keys().hasOnly(['score', 'seat', 'round'])
-          && data.score == 0
-          && (!exists(gamePath(game)) || !('schemaVersion' in get(gamePath(game)).data));
       }
     }
   }
