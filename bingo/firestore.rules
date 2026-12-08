@@ -221,18 +221,14 @@ service cloud.firestore {
           && card.instantBingo is bool;
       }
 
-      // A Tick, by the Account named like the Player, while the Game is Running or Ended, in its current Round.
+      // A Tick, by the Account named like the Player, while the Game is Running, in its current Round. An Ended Game's
+      // Cards are final.
       function isTick() {
         let data = request.resource.data;
         return data.diff(resource.data).affectedKeys().hasOnly(['card'])
           && 'card' in data
           && player == accountName()
-          && isOpenInRound(data.card.round);
-      }
-
-      function isOpenInRound(cardRound) {
-        let stored = get(gamePath(game)).data;
-        return stored.get('status', null) in ['running', 'ended'] && cardRound == stored.get('round', null);
+          && isRunningInRound(data.card.round);
       }
 
       // Reset of one Player by a Boss: Score and Ticks back to nothing, and resets counted up by one. Allowed while
@@ -265,7 +261,7 @@ service cloud.firestore {
       }
 
       // Join: a new Player, keyed by the joining Account's name, with a Score of 0, in the Game's next free Seat and
-      // current Round, in the transaction that counts the Game's seats up. Code from before phase 6 also sends its own
+      // current Round, only while Running, in the transaction that counts the Game's seats up. Code from before phase 6 also sends its own
       // uid, which is still allowed, but only its own.
       function isJoin() {
         let data = request.resource.data;
@@ -278,7 +274,7 @@ service cloud.firestore {
 
       function isNextSeat(seat, joinRound) {
         let stored = get(gamePath(game)).data;
-        return stored.get('status', null) in ['running', 'ended']
+        return stored.get('status', null) == 'running'
           && seat == stored.seats
           && joinRound == stored.round
           && getAfter(gamePath(game)).data.seats == seat + 1;

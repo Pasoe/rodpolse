@@ -1,8 +1,8 @@
 import { createTickStore, forgetSavedCard, readSavedCard } from "../data/tickStore.js";
 import { INSTANT_BINGO_LABEL, MILESTONES, dealCard, dealInstantBingo, evaluate } from "../domain/card.js";
-import { poolsOf } from "../domain/game.js";
+import { canTick, poolsOf } from "../domain/game.js";
 import { mulberry32, xmur3 } from "../util/random.js";
-import { buildCardView, fitText, renderState, renderTickCounts } from "../ui/cardView.js";
+import { buildCardView, fitText, renderState, renderTickCounts, setTickable } from "../ui/cardView.js";
 import { observeSize } from "../ui/dom.js";
 import { mountGarland } from "../ui/garland.js";
 import { showLeaderboard } from "../ui/leaderboard.js";
@@ -30,10 +30,12 @@ export async function initCard(store, game, player, data) {
 
 	document.title = `${player.toUpperCase()} – ${game.title}`;
 	renderState(view, ticks.ticked, evaluate(ticks));
+	setTickable(view, canTick(game.status));
 	// The Round and Resets the Card has seen, so it notices a Reset by the Boss or a new Round, and whether the stored
 	// card is from this Round, so a Tick knows whether to start it.
 	let seen = { round: game.round, resets: data.resets ?? 0 };
 	let isStoredInRound = data.card?.round === game.round;
+	let isTickable = canTick(game.status);
 	showLeaderboard(view.leaderboard, store, {
 		player,
 		onStanding: (standing) => {
@@ -45,6 +47,8 @@ export async function initCard(store, game, player, data) {
 			const hadTicks = ticks.ticked.size > 1 || ticks.isInstantBingo;
 			seen = { round: latestGame.round, resets: latest.resets ?? 0 };
 			isStoredInRound = latest.card?.round === latestGame.round;
+			isTickable = canTick(latestGame.status);
+			setTickable(view, isTickable);
 			ticks.apply(latest.card, latestGame.round);
 			const result = evaluate(ticks);
 			renderState(view, ticks.ticked, result);
@@ -57,6 +61,9 @@ export async function initCard(store, game, player, data) {
 
 	const shake = createShake();
 	const tick = (toggle) => {
+		if (!isTickable) {
+			return;
+		}
 		const before = evaluate(ticks);
 		const change = toggle();
 		if (!change) {
@@ -83,9 +90,10 @@ export async function initCard(store, game, player, data) {
 	observeSize(view.card, () => view.squares.forEach(fitText));
 }
 
-// Moves Ticks this device saved before Accounts onto the Player once, and returns the card to show.
+// Moves Ticks this device saved before Accounts onto the Player once, while the Game is Running, and returns the card
+// to show.
 async function moveSavedTicks(store, game, player, data, storageKey, instantBingoItem) {
-	if (data.card?.round === game.round || (game.status !== "running" && game.status !== "ended")) {
+	if (data.card?.round === game.round || !canTick(game.status)) {
 		return data.card;
 	}
 	const saved = readSavedCard(storageKey, game.round, data.resets ?? 0, instantBingoItem);

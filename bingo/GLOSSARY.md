@@ -30,20 +30,20 @@ A Game that is over for good. It leaves the Lobby, its Join page and Cards close
 _Avoid_: deleted
 
 **Lobby**:
-The start page, `/bingo/`, listing the Games anyone can Join: the live Christmas Game first, then every Game that is Running or Ended, newest first. Below them, My Games and Create Game.
+The start page, `/bingo/`, listing the Games: the live Christmas Game first, then every Game that is Running or Ended, newest first. Below them, My Games and Create Game.
 _Avoid_: home, index
 
 **My Games**:
 The Games your Account is a Boss of, in the Lobby, each linking to its Boss page.
 
 **Template**:
-A ready-made Item Pool, Instant Bingo Pool and Free Square that Create Game can copy into a new Game, like Christmas speech.
+A ready-made Item Pool, Instant Bingo Pool and Free Square whose Items Create Game can pick into a new Game, like Christmas speech.
 
 **Round**:
 One play-through of a Game. Resetting the game starts the next Round: every Card is cleared, and Scores from older Rounds no longer count.
 
 **Join**:
-An Account entering a Game as a Player under its name. They get the next free Seat.
+An Account entering a Game as a Player under its name, only while the Game is Running. They get the next free Seat.
 _Avoid_: sign up, register
 
 **Seat**:
@@ -76,7 +76,7 @@ The Boss clearing a Player's Ticks and setting their Score back to 0. A closed C
 Resetting the game starts the next Round, which does the same for every Player at once, and resumes the game.
 
 **End**:
-The Boss stopping the game, setting its Game Status to Ended. Cards can still be Ticked, but the Leaderboard stops changing until the Boss resumes the game.
+The Boss stopping the game, setting its Game Status to Ended. Cards can no longer be Ticked, nobody can Join, and the Leaderboard stops changing until the Boss resumes the game.
 _Avoid_: stop, pause, freeze
 
 **Card**:

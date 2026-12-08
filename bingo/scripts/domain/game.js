@@ -20,8 +20,13 @@ export function canResetGame(status) {
 	return status === STATUS.running || status === STATUS.ended;
 }
 
+// Joining and Ticking happen only while Running; an Ended Game's Cards are final.
 export function canJoin(status) {
-	return status === STATUS.running || status === STATUS.ended;
+	return status === STATUS.running;
+}
+
+export function canTick(status) {
+	return status === STATUS.running;
 }
 
 // The Pools and Free Square are locked once a Game leaves Draft, as editing them would reshuffle every Card.

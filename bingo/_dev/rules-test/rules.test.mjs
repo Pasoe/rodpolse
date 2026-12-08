@@ -297,7 +297,7 @@ describe("Players", () => {
 		await assertSucceeds(join(db(CAROL), CAROL));
 	});
 
-	test("Join is refused with a wrong Seat, Round, uid or name, a Card, or outside Running and Ended", async () => {
+	test("Join is refused with a wrong Seat, Round, uid or name, a Card, or outside Running", async () => {
 		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, seat: 5 })));
 		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, round: 0 })));
 		await assertFails(join(db(CAROL), CAROL, (data) => ({ ...data, uid: ALICE })));
@@ -306,9 +306,9 @@ describe("Players", () => {
 		await assertFails(join(db(CAROL), CAROL, (data) => data, DRAFT));
 	});
 
-	test("Join is allowed while Ended", async () => {
+	test("Join is refused while Ended", async () => {
 		await setStatus("ended");
-		await assertSucceeds(join(db(CAROL), CAROL));
+		await assertFails(join(db(CAROL), CAROL));
 	});
 
 	test("seat and joinedAt are set once", async () => {
@@ -322,13 +322,13 @@ describe("Players", () => {
 		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), { uid: BOB }));
 	});
 
-	test("the Account named like the Player Ticks while Running or Ended, in the current Round", async () => {
+	test("the Account named like the Player Ticks only while Running, in the current Round", async () => {
 		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), card()));
 		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), { "card.items": arrayUnion("c") }));
 		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), { "card.items": arrayRemove("a") }));
 		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), { "card.instantBingo": false }));
 		await setStatus("ended");
-		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), card()));
+		await assertFails(updateDoc(playerDoc(as(ALICE), ALICE), card()));
 		await setStatus("archived");
 		await assertFails(updateDoc(playerDoc(as(ALICE), ALICE), card()));
 	});

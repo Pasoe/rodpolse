@@ -53,9 +53,12 @@ export async function connectGame(gameId) {
 
 		// Calls onChange with a Map from initials to Player now and whenever a Player changes.
 		watchPlayers(onChange, onError) {
-			return firestore.onSnapshot(players, (snapshot) => {
-				onChange(new Map(snapshot.docs.map((doc) => [doc.id, toPlayer(doc.data({ serverTimestamps: "estimate" }))])));
-			}, onError);
+			return firestore.onSnapshot(players, (snapshot) => onChange(toPlayers(snapshot)), onError);
+		},
+
+		// The Players once, as a Map from initials to Player.
+		async loadPlayers() {
+			return toPlayers(await firestore.getDocs(players));
 		},
 
 		// Adds the Account's Player, keyed by its name, in the next free Seat and the current Round. Resolves to false if
@@ -225,6 +228,10 @@ function toPlayer(data) {
 		}
 	}
 	return player;
+}
+
+function toPlayers(snapshot) {
+	return new Map(snapshot.docs.map((doc) => [doc.id, toPlayer(doc.data({ serverTimestamps: "estimate" }))]));
 }
 
 function toMillis(time) {

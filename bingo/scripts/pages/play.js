@@ -1,9 +1,12 @@
+import { connectBosses } from "../data/bosses.js";
 import { connectGame } from "../data/gameStore.js";
 import { STATUS, canJoin } from "../domain/game.js";
+import { canManage } from "../domain/permissions.js";
+import { bossUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
 import { mountGarland } from "../ui/garland.js";
 import { showLeaderboard } from "../ui/leaderboard.js";
-import { showMessage } from "../ui/page.js";
+import { showBossLink, showMessage } from "../ui/page.js";
 import { createSausageSky } from "../ui/sausageSky.js";
 import { initCard } from "./card.js";
 
@@ -27,12 +30,25 @@ export async function initPlay(gameId) {
 		showMessage(`${game.title || "This Game"} is over and has been archived.`);
 		return;
 	}
+	offerBossPage(gameId);
 	const own = await store.findOwnPlayer();
 	if (!own) {
 		showJoin(store, game);
 		return;
 	}
 	await initCard(store, game, own.id, own.data);
+}
+
+// Links Bosses and the Big Boss to the Boss page, without holding up the Card or Join page.
+async function offerBossPage(gameId) {
+	try {
+		const bosses = await connectBosses();
+		if (canManage(await bosses.roleIn(gameId))) {
+			showBossLink(bossUrl(gameId));
+		}
+	} catch (error) {
+		console.warn("Couldn't check the Boss role", error);
+	}
 }
 
 // The Join page, with the Leaderboard below: one button that Joins the Account as a new Player under its name.
@@ -55,7 +71,7 @@ function showJoin(store, game) {
 
 	if (!canJoin(game.status)) {
 		button.hidden = true;
-		note.textContent = `${name} isn't playing in this Game, and it can't be joined any more.`;
+		note.textContent = `The game has ended, so ${name} can't join it.`;
 		return;
 	}
 	form.addEventListener("submit", async (event) => {

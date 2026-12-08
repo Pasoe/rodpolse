@@ -1,8 +1,11 @@
 import { baseUrl } from "./baseUrl.js";
 
-// The Game that /bingo/<initials>/ leads to, and the Lobby shows first. Those pages send visitors to play/ without a
-// Game, and the play page adds this one.
+// The Game that the Lobby shows first, and the play page opens without a Game.
 export const LIVE_GAME_ID = "christmas-2026-test-1";
+
+// The site's host as browsers give it, in punycode, and as people write it.
+const PUNYCODE_HOST = "xn--rdplse-byac.dk";
+const HOST = "rødpølse.dk";
 
 // The Game link, which opens your Card, or the Join page if you haven't Joined.
 export function playUrl(gameId) {
@@ -16,6 +19,12 @@ export function bossUrl(gameId) {
 
 export function newGameUrl() {
 	return pageUrl("new/", {});
+}
+
+// A URL with the site's host written with ø, for showing and sharing. Browsers open it all the same.
+export function displayUrl(url) {
+	const parsed = new URL(url);
+	return parsed.hostname === PUNYCODE_HOST ? url.replace(PUNYCODE_HOST, HOST) : url;
 }
 
 function pageUrl(path, params) {

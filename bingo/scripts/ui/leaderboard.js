@@ -6,7 +6,7 @@ import { renderStandings } from "./standings.js";
 
 // Ranks the Players live by their Scores in the Game's current Round (see data/gameStore.js for what is stored). The
 // Ticks live on each Player's card; the published Items are only counted.
-// While the Game has Ended or is Archived the Leaderboard is final: Cards can still be Ticked, but nothing is published.
+// While the Game has Ended or is Archived the Leaderboard is final: Cards can't be Ticked and nothing is published.
 // store comes from connectGame(). On a Card page, own holds the Player, a callback for their standing, one for the
 // Tick Counts, and onPlayer, which gets the stored Player and Game, shows its Ticks and returns the Card's evaluate()
 // result.
@@ -65,6 +65,27 @@ export function showLeaderboard(container, store, own) {
 			publish?.(latest, data);
 		}
 	};
+	// The Players are followed live only while Running. Otherwise nothing changes them but a Boss, so they're read once
+	// each time the Status changes, which saves a read for every Player on every change.
+	let stopPlayers = null;
+	let followedStatus = null;
+	const setPlayers = (latestPlayers) => {
+		players = latestPlayers;
+		update();
+	};
+	const followPlayers = (gameStatus) => {
+		if (gameStatus === followedStatus) {
+			return;
+		}
+		followedStatus = gameStatus;
+		if (gameStatus === STATUS.running) {
+			stopPlayers ??= store.watchPlayers(setPlayers, fail);
+			return;
+		}
+		stopPlayers?.();
+		stopPlayers = null;
+		store.loadPlayers().then(setPlayers, fail);
+	};
 	store.watchGame((latestGame) => {
 		if (!latestGame) {
 			fail();
@@ -72,9 +93,6 @@ export function showLeaderboard(container, store, own) {
 		}
 		game = latestGame;
 		update();
-	}, fail);
-	store.watchPlayers((latestPlayers) => {
-		players = latestPlayers;
-		update();
+		followPlayers(game.status);
 	}, fail);
 }

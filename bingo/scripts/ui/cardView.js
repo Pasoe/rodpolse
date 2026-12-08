@@ -53,9 +53,22 @@ export function buildCardView(player, title, squares, freeSquareText, instantBin
 	leaderboard.append(summary);
 	const toast = element("p", "toast");
 	toast.setAttribute("role", "status");
-	app.replaceChildren(header, frame, instantBingo, leaderboard, toast);
+	const endedNote = element("p", "ended-note card-ended-note", "The game has ended, so the Card can't be Ticked.");
+	endedNote.hidden = true;
+	app.replaceChildren(header, endedNote, frame, instantBingo, leaderboard, toast);
 
-	return { card, frame, instantBingo, leaderboard, ownRank, toast, pips: [...pips.children], squares: squareElements };
+	return { header, card, frame, instantBingo, leaderboard, ownRank, toast, endedNote, pips: [...pips.children], squares: squareElements };
+}
+
+// Only a Running Game's Card can be Ticked; otherwise its Squares and Instant Bingo are disabled and a note says why.
+export function setTickable(view, isTickable) {
+	view.squares.forEach((square) => {
+		if (square instanceof HTMLButtonElement) {
+			square.disabled = !isTickable;
+		}
+	});
+	view.instantBingo.disabled = !isTickable;
+	view.endedNote.hidden = isTickable;
 }
 
 export function renderState(view, ticked, result) {

@@ -10,8 +10,8 @@ import { showSignIn } from "./ui/signIn.js";
 
 // Each page says which it is by <meta name="bingo-page">: "lobby" for /bingo/, "new" for Create Game, "boss" for the
 // Boss page, "play" for the Join page and the Cards. The Boss and play pages take the Game from ?game=<gameId>. The
-// play page without a Game goes to the live Game, which is how /bingo/<initials>/ leads there; their ?player= is
-// ignored, as everyone sees only their own Card. The Boss page without a Game is the Big Boss page.
+// play page without a Game goes to the live Game; an old ?player= is ignored, as everyone sees only their own Card.
+// The Boss page without a Game is the Big Boss page.
 // Every page waits for an Account first, showing the sign-in screen until there is one.
 const page = document.querySelector('meta[name="bingo-page"]')?.content;
 const gameId = new URLSearchParams(location.search).get("game");

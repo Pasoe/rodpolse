@@ -5,8 +5,8 @@ import { STATUS, canEditPools, canMove, canResetGame, poolsOf } from "../domain/
 import { rankPlayers } from "../domain/leaderboard.js";
 import { canManage } from "../domain/permissions.js";
 import { inRound, rosterOf } from "../domain/roster.js";
-import { playUrl } from "../routes.js";
 import { shuffle } from "../util/random.js";
+import { copyGameLinkButton } from "../ui/copyLink.js";
 import { app, element } from "../ui/dom.js";
 import { createGameForm } from "../ui/gameForm.js";
 import { showMessage } from "../ui/page.js";
@@ -27,7 +27,7 @@ const STATE_TEXT = {
 const STATUS_ACTION = { [STATUS.draft]: "Start game", [STATUS.running]: "End game", [STATUS.ended]: "Resume game" };
 
 // Asks for the Game's Boss Password unless this Account is already a Boss of the Game or the Big Boss. Then ends,
-// resumes and Resets the Game, changes its Boss Password, shows its Game link, and lists every Player live with
+// resumes and Resets the Game, changes its Boss Password, copies its Game link, and lists every Player live with
 // buttons to Reset them. A Reset sets the Score to 0, deletes the Player's card and counts up their resets, which
 // clears the Ticks on every open Card (see pages/card.js). Resetting the
 // game starts the next Round, which clears every Card and Score the same way, and resumes the Game.
@@ -50,18 +50,14 @@ export async function initBoss(gameId) {
 	const header = element("header", "header");
 	const title = element("p", "title");
 	header.append(title, element("h1", "player", "Boss"));
-	const gameUrl = playUrl(gameId);
-	const gameLink = element("p", "game-link", "Game link: ");
-	const anchor = element("a", "", gameUrl);
-	anchor.href = gameUrl;
-	gameLink.append(anchor);
+	const gameLink = element("p", "game-link");
+	gameLink.append(copyGameLinkButton(gameId, "boss-action"));
 	const gameState = element("p", "game-state", "Loading…");
 	const endOrResume = element("button", "boss-action", "End game");
-	const resetGame = element("button", "boss-action", "Reset game");
 	const archive = element("button", "boss-action", "Archive game");
 	const changePassword = element("button", "boss-action change-password", "Change Boss Password");
 	const controls = element("div", "boss-controls");
-	controls.append(gameState, endOrResume, resetGame, archive, changePassword);
+	controls.append(gameState, endOrResume, archive, changePassword);
 	const note = element("p", "boss-note");
 	note.setAttribute("role", "status");
 	// The Game's setup. The form is filled from the Game until the Boss edits it, so a change from another Boss doesn't
@@ -80,8 +76,12 @@ export async function initBoss(gameId) {
 	const list = element("ol", "standings");
 	list.hidden = true;
 	board.append(element("h2", "leaderboard-title", "Players"), status, list);
-	// Test data sits below the Players, away from the real controls, with its own note so it is seen down there.
+	// Test data and Reset game sit below the Players, away from the everyday controls, with their own note so it is seen
+	// down there.
 	const addTestData = element("button", "boss-action test-data", "Add test data");
+	const resetGame = element("button", "boss-action test-data", "Reset game");
+	const tools = element("div", "boss-controls boss-tools");
+	tools.append(addTestData, resetGame);
 	const testNote = element("p", "boss-note");
 	testNote.setAttribute("role", "status");
 	// The devices that are Bosses of the Game, each with a button to remove it.
@@ -90,7 +90,7 @@ export async function initBoss(gameId) {
 	const bossNote = element("p", "boss-note", "Loading…");
 	bossNote.setAttribute("role", "status");
 	bossSection.append(element("h2", "leaderboard-title", "Bosses"), bossList, bossNote);
-	app.replaceChildren(header, gameLink, controls, note, board, addTestData, testNote, editor, bossSection);
+	app.replaceChildren(header, gameLink, controls, note, board, tools, testNote, editor, bossSection);
 	const buttons = [endOrResume, resetGame, archive, addTestData, save];
 	buttons.forEach((button) => {
 		button.type = "button";
@@ -186,20 +186,26 @@ export async function initBoss(gameId) {
 		const isEnding = game.status === STATUS.running;
 		commit(
 			isEnding
-				? "End the game? The Leaderboard stops changing, but Players can still Tick their Cards."
-				: "Resume the game? Cards publish their Scores again, including Ticks made while the game had ended.",
+				? "End the game? Cards can no longer be Ticked, nobody can Join, and the Leaderboard stops changing."
+				: "Resume the game? Players can Tick and Join again, and the Leaderboard changes again.",
 			isEnding ? "end the game" : "resume the game",
 			isEnding ? "Ended the game." : "Resumed the game.",
 			(batch) => batch.setStatus(isEnding ? STATUS.ended : STATUS.running)
 		);
 	});
 
-	resetGame.addEventListener("click", () => commit(
-		"Reset the game? Every Score goes back to 0, every Card is cleared and the game is resumed.",
-		"reset the game",
-		"Reset the game.",
-		(batch) => batch.resetGame()
-	));
+	// Typing RESET, rather than clicking OK, keeps every Card from being cleared by accident.
+	resetGame.addEventListener("click", () => {
+		const answer = prompt("Reset the game? Every Score goes back to 0, every Card is cleared and the game is resumed.\n\nType RESET to go ahead.");
+		if (answer === null) {
+			return;
+		}
+		if (answer.trim().toUpperCase() !== "RESET") {
+			testNote.textContent = "The game wasn't reset: type RESET to reset it.";
+			return;
+		}
+		write(testNote, "reset the game", "Reset the game.", (batch) => batch.resetGame());
+	});
 
 	archive.addEventListener("click", () => commit(
 		"Archive the game? It leaves the Lobby, its Cards and Join page close, and it can't be resumed.",
@@ -259,6 +265,7 @@ export async function initBoss(gameId) {
 			resetGame.disabled = false;
 			archive.hidden = !canMove(game.status, STATUS.archived);
 			archive.disabled = false;
+			endOrResume.classList.toggle("wide", archive.hidden);
 			save.disabled = false;
 			// Test data needs to know the Players.
 			addTestData.disabled = players === null;

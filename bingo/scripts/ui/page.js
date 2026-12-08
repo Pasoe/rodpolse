@@ -10,6 +10,13 @@ export function showRulesLink() {
 	document.body.append(link);
 }
 
+// A quiet link in the page's top left corner to the Game's Boss page, mirroring the rules link.
+export function showBossLink(href) {
+	const link = element("a", "rules-link boss-link", "Boss page");
+	link.href = href;
+	document.body.append(link);
+}
+
 export function showMessage(text) {
 	const message = element("div", "message");
 	const link = element("a", "", "Back to the start page");

@@ -65,6 +65,11 @@ body {
 	text-decoration: none;
 }
 
+.boss-link {
+	right: auto;
+	left: 6px;
+}
+
 .rules-link:hover,
 .rules-link:focus-visible {
 	color: var(--gold);
@@ -438,6 +443,15 @@ summary.leaderboard-title {
 	text-align: center;
 }
 
+.card-ended-note {
+	margin: 0 0 10px;
+}
+
+.square:disabled,
+.instant-bingo:disabled {
+	cursor: default;
+}
+
 .standings {
 	margin: 10px 0 0;
 	padding: 0;
@@ -618,11 +632,10 @@ summary.leaderboard-title {
 .game-link {
 	margin: 0 0 16px;
 	text-align: center;
-	overflow-wrap: anywhere;
 }
 
-.game-link a {
-	color: var(--gold);
+.game-link .boss-action {
+	padding: 8px 16px;
 }
 
 .boss .standing {
@@ -677,14 +690,19 @@ summary.leaderboard-title {
 	cursor: default;
 }
 
-/* Test data is for trying things out before the party, so it sits below the Players and looks less important than the
-   real controls. */
-.boss-action.test-data {
-	display: block;
-	width: 100%;
+/* Test data and Reset game are for rare moments, so they sit below the Players and look less important than the
+   everyday controls. */
+.boss-tools {
 	margin-top: 24px;
+}
+
+.boss-action.test-data {
 	background: transparent;
 	box-shadow: inset 0 0 0 2px var(--sausage);
+}
+
+.boss-action.wide {
+	grid-column: 1 / -1;
 }
 
 .boss-note {
@@ -692,7 +710,7 @@ summary.leaderboard-title {
 	text-align: center;
 }
 
-/* Classes like .boss-action.test-data set a display, which would otherwise show a hidden element. */
+/* Classes like .boss-action.create-game set a display, which would otherwise show a hidden element. */
 [hidden] {
 	display: none !important;
 }
