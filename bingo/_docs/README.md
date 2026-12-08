@@ -13,8 +13,8 @@ Bingo for team parties. Squares hold things that might happen at the party, not 
 | 0. Code split into ES modules | Done (`0fc0331`) | |
 | 1. Game in Firestore | Done | [phases/1-game-in-firestore.md](phases/1-game-in-firestore.md) |
 | 2. Permissions | Done | [phases/2-permissions.md](phases/2-permissions.md) |
-| 3. Multiple Games | **Next** | [phases/3-multiple-games.md](phases/3-multiple-games.md) |
-| 4. Open to everyone | | [phases/4-open-to-everyone.md](phases/4-open-to-everyone.md) |
+| 3. Multiple Games | Done | [phases/3-multiple-games.md](phases/3-multiple-games.md) |
+| 4. Open to everyone | **Next** | [phases/4-open-to-everyone.md](phases/4-open-to-everyone.md) |
 
 Later, unplanned: syncing Ticks across devices, configurable Card size and Milestones, real deletion of Games, real accounts beside passwords, a per-Game join password.
 

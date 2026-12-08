@@ -1,13 +1,14 @@
 import { connectBosses } from "../data/bosses.js";
 import { connectGame } from "../data/gameStore.js";
 import { FREE_INDEX, LINES, MILESTONES, dealCard, evaluate, tickedItemsOf } from "../domain/card.js";
-import { STATUS, canMove, canResetGame, poolsOf } from "../domain/game.js";
+import { STATUS, canEditPools, canMove, canResetGame, poolsOf } from "../domain/game.js";
 import { rankPlayers } from "../domain/leaderboard.js";
 import { canManage } from "../domain/permissions.js";
 import { inRound, rosterOf } from "../domain/roster.js";
 import { playUrl } from "../routes.js";
 import { shuffle } from "../util/random.js";
 import { app, element } from "../ui/dom.js";
+import { createGameForm } from "../ui/gameForm.js";
 import { showMessage } from "../ui/page.js";
 import { askPassword } from "../ui/passwordForm.js";
 import { renderStandings } from "../ui/standings.js";
@@ -15,6 +16,15 @@ import { renderStandings } from "../ui/standings.js";
 // The Boss page's test data: the share of Players given the Instant Bingo, how far back their Points were reached, and
 // the most stray Ticks they get beside their Lines.
 const TEST_DATA = { instantBingoShare: 0.3, minutesBack: 30, maxStrayTicks: 4 };
+
+const STATE_TEXT = {
+	[STATUS.draft]: "The game is a Draft: set it up below, then start it.",
+	[STATUS.running]: "The game is running.",
+	[STATUS.ended]: "The game has ended.",
+	[STATUS.archived]: "The game is archived."
+};
+// The button that moves the Game on from each Status; Archive has its own.
+const STATUS_ACTION = { [STATUS.draft]: "Start game", [STATUS.running]: "End game", [STATUS.ended]: "Resume game" };
 
 // Asks for the Game's Boss Password unless this device is already a Boss of the Game or the Big Boss. Then ends,
 // resumes and Resets the Game, changes its Boss Password, shows its Game link, and lists every Player live with
@@ -47,11 +57,23 @@ export async function initBoss(gameId) {
 	const gameState = element("p", "game-state", "Loading…");
 	const endOrResume = element("button", "boss-action", "End game");
 	const resetGame = element("button", "boss-action", "Reset game");
+	const archive = element("button", "boss-action", "Archive game");
 	const changePassword = element("button", "boss-action change-password", "Change Boss Password");
 	const controls = element("div", "boss-controls");
-	controls.append(gameState, endOrResume, resetGame, changePassword);
+	controls.append(gameState, endOrResume, resetGame, archive, changePassword);
 	const note = element("p", "boss-note");
 	note.setAttribute("role", "status");
+	// The Game's setup. The form is filled from the Game until the Boss edits it, so a change from another Boss doesn't
+	// overwrite their typing.
+	let isEdited = false;
+	const gameForm = createGameForm(() => {
+		isEdited = true;
+	});
+	const save = element("button", "boss-action", "Save");
+	const editNote = element("p", "boss-note");
+	editNote.setAttribute("role", "status");
+	const editor = element("form", "game-editor");
+	editor.append(element("h2", "leaderboard-title", "Setup"), gameForm.element, save, editNote);
 	const board = element("section", "leaderboard");
 	const status = element("p", "leaderboard-status", "Loading…");
 	const list = element("ol", "standings");
@@ -61,13 +83,14 @@ export async function initBoss(gameId) {
 	const addTestData = element("button", "boss-action test-data", "Add test data");
 	const testNote = element("p", "boss-note");
 	testNote.setAttribute("role", "status");
-	app.replaceChildren(header, gameLink, controls, note, board, addTestData, testNote);
-	const buttons = [endOrResume, resetGame, addTestData];
+	app.replaceChildren(header, gameLink, controls, note, board, addTestData, testNote, editor);
+	const buttons = [endOrResume, resetGame, archive, addTestData, save];
 	buttons.forEach((button) => {
 		button.type = "button";
 		button.disabled = true;
 	});
 	changePassword.type = "button";
+	save.type = "submit";
 
 	// The Game is undefined until it has loaded, and null if it has no document.
 	let game;
@@ -148,6 +171,17 @@ export async function initBoss(gameId) {
 	});
 
 	endOrResume.addEventListener("click", () => {
+		if (game.status === STATUS.draft) {
+			try {
+				poolsOf(game);
+			} catch (error) {
+				note.textContent = `Could not start the game: ${error.message} Fix it under Setup and save.`;
+				return;
+			}
+			commit("Start the game? Players can Join, and the Pools and Free Square can no longer be changed.",
+				"start the game", "Started the game.", (batch) => batch.setStatus(STATUS.running));
+			return;
+		}
 		const isEnding = game.status === STATUS.running;
 		commit(
 			isEnding
@@ -165,6 +199,26 @@ export async function initBoss(gameId) {
 		"Reset the game.",
 		(batch) => batch.resetGame()
 	));
+
+	archive.addEventListener("click", () => commit(
+		"Archive the game? It leaves the Lobby, its Cards and Join page close, and it can't be resumed.",
+		"archive the game",
+		"Archived the game.",
+		(batch) => batch.setStatus(STATUS.archived)
+	));
+
+	// Outside Draft only the title and visibility can change; the Pools are locked.
+	editor.addEventListener("submit", (event) => {
+		event.preventDefault();
+		const fields = gameForm.read();
+		if (!fields.title) {
+			editNote.textContent = "The Game needs a title.";
+			return;
+		}
+		const { title: newTitle, visibility } = fields;
+		isEdited = false;
+		write(editNote, "save", "Saved.", (batch) => batch.edit(canEditPools(game.status) ? fields : { title: newTitle, visibility }));
+	});
 
 	// Typing TEST, rather than clicking OK, keeps test data from replacing real Scores by accident.
 	addTestData.addEventListener("click", () => {
@@ -192,17 +246,27 @@ export async function initBoss(gameId) {
 		document.title = game?.title ? `Boss – ${game.title}` : "Boss";
 		if (!game?.isMigrated) {
 			gameState.textContent = game ? "This Game isn't ready yet." : "There is no Game at this link.";
-			[endOrResume, resetGame, addTestData].forEach((button) => {
+			buttons.forEach((button) => {
 				button.disabled = true;
 			});
 		} else {
 			const isRunning = game.status === STATUS.running;
-			gameState.textContent = isRunning ? "The game is running." : "The game has ended.";
-			endOrResume.textContent = isRunning ? "End game" : "Resume game";
-			endOrResume.disabled = !canMove(game.status, isRunning ? STATUS.ended : STATUS.running);
-			resetGame.disabled = !canResetGame(game.status);
+			gameState.textContent = STATE_TEXT[game.status];
+			endOrResume.textContent = STATUS_ACTION[game.status] ?? "";
+			endOrResume.hidden = !(game.status in STATUS_ACTION);
+			endOrResume.disabled = false;
+			resetGame.hidden = !canResetGame(game.status);
+			resetGame.disabled = false;
+			archive.hidden = !canMove(game.status, STATUS.archived);
+			archive.disabled = false;
+			save.disabled = false;
 			// Test data needs to know the Players.
 			addTestData.disabled = players === null;
+			addTestData.hidden = !isRunning && game.status !== STATUS.ended;
+			gameForm.lockPools(!canEditPools(game.status));
+			if (!isEdited) {
+				gameForm.fill(game);
+			}
 		}
 		if (players === null) {
 			return;

@@ -1,0 +1,58 @@
+import { STATUS, VISIBILITY } from "../domain/game.js";
+import { bossKeyHash } from "./bosses.js";
+import { connectFirestore } from "./firebase.js";
+import { toGame } from "./gameStore.js";
+
+// Games as a collection: creating them and listing them. data/gameStore.js says how one Game is stored.
+// Listed Games are handed out as { id, game }, with game as from connectGame().loadGame().
+export async function connectGames() {
+	const { firestore, db, uid } = await connectFirestore();
+	const games = firestore.collection(db, "games");
+	const listOf = async (ref) => (await firestore.getDocs(ref)).docs
+		.map((snapshot) => ({ id: snapshot.id, game: toGame(snapshot.data({ serverTimestamps: "estimate" })) }));
+
+	return {
+		// The Lobby's Games: listed, Running or Ended, newest first. Firestore needs a composite index on visibility,
+		// status and createdAt for this query; until it has one, the query fails with a link that creates it.
+		listLobby() {
+			return listOf(firestore.query(games,
+				firestore.where("visibility", "==", VISIBILITY.listed),
+				firestore.where("status", "in", [STATUS.running, STATUS.ended]),
+				firestore.orderBy("createdAt", "desc")));
+		},
+
+		// Every Game, Archived included, newest first, and those from before phase 3 (without createdAt) last. Only the
+		// Big Boss may list unlisted Games.
+		async listAll() {
+			const all = await listOf(games);
+			return all.sort((a, b) => (b.game.createdAt ?? 0) - (a.game.createdAt ?? 0));
+		},
+
+		// Creates a Draft Game with a new ID and seed, sets its Boss Password, and makes this device its Boss, all in
+		// one batch. fields holds { title, freeSquare, items, instantBingoItems, visibility }. Resolves to the new ID.
+		async createGame(fields, bossPassword) {
+			const gameDoc = firestore.doc(games);
+			const keyHash = await bossKeyHash(gameDoc.id, bossPassword);
+			const batch = firestore.writeBatch(db);
+			batch.set(gameDoc, {
+				...fields,
+				seed: randomSeed(),
+				status: STATUS.draft,
+				round: 0,
+				seats: 0,
+				createdBy: uid,
+				createdAt: firestore.serverTimestamp(),
+				schemaVersion: 1
+			});
+			batch.set(firestore.doc(gameDoc, "secrets", "boss"), { keyHash });
+			batch.set(firestore.doc(gameDoc, "bosses", uid), { uid, keyHash });
+			await batch.commit();
+			return gameDoc.id;
+		}
+	};
+}
+
+// 128 random bits as hex, which every Card of the Game is dealt from.
+function randomSeed() {
+	return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}

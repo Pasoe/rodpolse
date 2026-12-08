@@ -15,8 +15,23 @@ The link to a Game's Join page, which the Boss shares with the Players. Anyone w
 _Avoid_: invite link
 
 **Game Status**:
-Whether a Game is Running, or has Ended until the Boss resumes it.
+Where a Game is in its life: a Draft, Running, Ended until the Boss resumes it, or Archived.
 _Avoid_: state
+
+**Draft**:
+A new Game that hasn't started. Its Bosses can still change its Item Pool, Instant Bingo Pool and Free Square; nobody can Join it. Starting it makes it Running, and the Pools and Free Square are then fixed, as changing them would reshuffle every Card.
+
+**Archived**:
+A Game that is over for good. It leaves the Lobby, its Join page and Cards close, and it can't be resumed. Only an Ended Game can be Archived.
+_Avoid_: deleted
+
+**Listed**:
+A Game shown in the Lobby. Other Games are unlisted: reachable only through their Game link.
+_Avoid_: public
+
+**Lobby**:
+The start page, `/bingo/`, listing the Games anyone can Join: the live Christmas Game first, then every Listed Game that is Running or Ended, newest first.
+_Avoid_: home, index
 
 **Round**:
 One play-through of a Game. Resetting the game starts the next Round: every Card is cleared, and Scores from older Rounds no longer count.
@@ -38,14 +53,14 @@ _Avoid_: user, participant
 The Players of a Game, by their initials, in Seat order.
 
 **Boss**:
-A person running a Game, who can End, resume and Reset it, and Reset and Release its Players. A Game can have several Bosses: anyone who unlocks its Boss page.
+A person running a Game, who can edit and Start it, End, resume, Reset and Archive it, and Reset and Release its Players. A Game can have several Bosses: anyone who unlocks its Boss page.
 _Avoid_: admin
 
 **Boss Password**:
 The word, one per Game, that unlocks that Game's Boss page. A device stays unlocked once the password is right, even after the Boss Password changes.
 
 **Big Boss**:
-The site owner, who is a Boss of every Game and sets a Game's first Boss Password.
+The site owner, who is a Boss of every Game, creates Games and sets their Boss Passwords. Until phase 4 only the Big Boss creates Games.
 
 **Big Boss Password**:
 The word that unlocks the Big Boss page and makes a device the Big Boss.

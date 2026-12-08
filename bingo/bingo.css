@@ -661,6 +661,120 @@ summary.leaderboard-title {
 	text-align: center;
 }
 
+/* Classes like .boss-action.test-data set a display, which would otherwise show a hidden element. */
+[hidden] {
+	display: none !important;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* ---------- Lobby and Big Boss list ---------- */
+
+.game-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0 0 16px;
+	padding: 0;
+	list-style: none;
+}
+
+.game-entry {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	padding: 12px 14px;
+	border-radius: 10px;
+	background: var(--paper);
+	color: var(--ink);
+}
+
+.game-entry a {
+	color: var(--sausage-dark);
+	font-weight: 700;
+}
+
+.game-entry a:first-child {
+	flex: 1;
+	font-size: 1.1rem;
+}
+
+.game-status {
+	font-size: 0.85rem;
+	opacity: 0.75;
+}
+
+.boss-action.create-game {
+	display: block;
+	margin-bottom: 16px;
+	text-align: center;
+	text-decoration: none;
+}
+
+/* ---------- Game setup ---------- */
+
+.game-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin-top: 24px;
+}
+
+.game-form {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 16px;
+	border-radius: 10px;
+	background: var(--paper);
+	color: var(--ink);
+}
+
+.game-form label {
+	margin-top: 6px;
+	font-weight: 600;
+}
+
+.game-editor input:not([type="checkbox"]),
+.game-editor select,
+.game-editor textarea {
+	padding: 8px;
+	border: 2px solid var(--paper-edge);
+	border-radius: 8px;
+	background: #fff;
+	color: var(--ink);
+	font: inherit;
+}
+
+.game-editor textarea {
+	min-height: 10em;
+	resize: vertical;
+}
+
+.game-editor :disabled {
+	opacity: 0.6;
+}
+
+.game-form-hint {
+	margin: 0;
+	font-size: 0.85rem;
+	opacity: 0.75;
+}
+
+.game-form .game-form-check {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.square.in-line {
 		animation: none;

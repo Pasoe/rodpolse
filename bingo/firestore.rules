@@ -28,7 +28,7 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/games/$(game)/bosses/$(request.auth.uid)) || isBigBoss();
     }
 
-    // Who may create a Game: the Big Boss until phase 4, then any signed-in device. Phase 3 uses it.
+    // Who may create a Game: the Big Boss until phase 4, then any signed-in device.
     function canCreateGame() {
       return isBigBoss();
     }
@@ -57,8 +57,30 @@ service cloud.firestore {
       allow get: if true;
       // Unlisted Games can't be enumerated; Bosses reach their Games by ID.
       allow list: if resource.data.get('visibility', 'unlisted') == 'listed' || (signedIn() && isBigBoss());
+      allow create: if signedIn() && isNewGame() && canCreateGame();
       allow update: if signedIn()
         && (isSeatTaken() || ((isStatusChange() || isResetGame() || isEdit()) && canManage(game)));
+
+      // A new Game is a Draft with no Players yet, made by this device now, as in scripts/data/games.js.
+      function isNewGame() {
+        let created = request.resource.data;
+        let keys = ['title', 'freeSquare', 'items', 'instantBingoItems', 'seed', 'status', 'round', 'seats', 'createdBy',
+          'createdAt', 'visibility', 'schemaVersion'];
+        return created.keys().hasOnly(keys)
+          && created.keys().hasAll(keys)
+          && created.schemaVersion == 1
+          && created.status == 'draft'
+          && created.round == 0
+          && created.seats == 0
+          && created.createdBy == request.auth.uid
+          && created.createdAt == request.time
+          && created.visibility in ['unlisted', 'listed']
+          && created.title is string
+          && created.freeSquare is string
+          && created.items is list
+          && created.instantBingoItems is list
+          && created.seed is string;
+      }
 
       // draft → running ⇄ ended → archived, as in scripts/domain/game.js.
       function isStatusChange() {

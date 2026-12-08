@@ -1,12 +1,14 @@
 import { MAX_SCORE } from "../domain/card.js";
-import { STATUS, canJoin } from "../domain/game.js";
+import { STATUS, VISIBILITY, canJoin } from "../domain/game.js";
 import { connectFirestore } from "./firebase.js";
 
 // The only code that knows how a Game is stored in Firestore.
 //
 // The Game document games/<gameId> holds { title, freeSquare, items, instantBingoItems, seed, status, round, seats,
-// schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from, the Game Status, the current
-// Round and the next free Seat. A Game without schemaVersion is from before phase 1, and isn't ready to be played.
+// createdBy, createdAt, visibility, schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt
+// from, the Game Status, the current Round, the next free Seat, who created the Game and when, and whether the Lobby
+// lists it. A Game without schemaVersion is from before phase 1, and isn't ready to be played. The live Game has no
+// createdBy, createdAt or visibility, as it was made before phase 3; it counts as unlisted.
 //
 // Each Player has a document games/<gameId>/players/<initials> holding { uid, seat, round, joinedAt, score, ticksToGo,
 // instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt }: the device that claimed their Card, their
@@ -37,7 +39,7 @@ export async function connectGame(gameId) {
 
 		// Calls onChange with the Game, or null if there is none, now and whenever it changes.
 		watchGame(onChange, onError) {
-			return firestore.onSnapshot(gameDoc, (snapshot) => onChange(toGame(snapshot.data())), onError);
+			return firestore.onSnapshot(gameDoc, (snapshot) => onChange(toGame(snapshot.data({ serverTimestamps: "estimate" }))), onError);
 		},
 
 		// Calls onChange with a Map from initials to Player now and whenever a Player changes.
@@ -130,6 +132,10 @@ export async function connectGame(gameId) {
 				setStatus(status) {
 					batch.update(gameDoc, { status });
 				},
+				// Any of { title, visibility }, and while Draft { items, instantBingoItems, freeSquare }.
+				edit(fields) {
+					batch.update(gameDoc, fields);
+				},
 				// The next Round, which every Card and the Leaderboard take as a Reset of every Player, and Running again.
 				resetGame() {
 					batch.update(gameDoc, { round: firestore.increment(1), status: STATUS.running });
@@ -180,7 +186,7 @@ export async function connectGame(gameId) {
 	};
 }
 
-function toGame(data) {
+export function toGame(data) {
 	if (!data) {
 		return null;
 	}
@@ -193,7 +199,10 @@ function toGame(data) {
 		seed: data.seed ?? "",
 		status: data.status ?? STATUS.running,
 		round: data.round ?? 0,
-		seats: data.seats ?? 0
+		seats: data.seats ?? 0,
+		createdBy: data.createdBy ?? null,
+		createdAt: toMillis(data.createdAt),
+		visibility: data.visibility ?? VISIBILITY.unlisted
 	};
 }
 

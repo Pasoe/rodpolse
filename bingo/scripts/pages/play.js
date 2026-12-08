@@ -1,5 +1,5 @@
 import { connectGame } from "../data/gameStore.js";
-import { canJoin } from "../domain/game.js";
+import { STATUS, canJoin } from "../domain/game.js";
 import { isValidInitials, normalizeInitials } from "../domain/roster.js";
 import { playUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
@@ -20,6 +20,14 @@ export async function initPlay(gameId, initials) {
 	}
 	if (!game.isMigrated) {
 		showMessage("This Game isn't ready yet.");
+		return;
+	}
+	if (game.status === STATUS.draft) {
+		showMessage(`${game.title || "This Game"} hasn't started yet. Try again once the Boss starts it.`);
+		return;
+	}
+	if (game.status === STATUS.archived) {
+		showMessage(`${game.title || "This Game"} is over and has been archived.`);
 		return;
 	}
 	if (initials && isValidInitials(initials)) {

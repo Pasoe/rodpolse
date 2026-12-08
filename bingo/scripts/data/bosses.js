@@ -39,7 +39,7 @@ export async function connectBosses() {
 
 		// Resolves to whether the Boss Password was right.
 		async unlockGame(gameId, password) {
-			return unlock(bossDoc(gameId), { uid, keyHash: await hashPassword(`bingo-boss|${gameId}|`, password) });
+			return unlock(bossDoc(gameId), { uid, keyHash: await bossKeyHash(gameId, password) });
 		},
 
 		// Resolves to whether the Big Boss Password was right.
@@ -50,10 +50,15 @@ export async function connectBosses() {
 		// Sets or changes a Game's Boss Password; only a Boss of the Game or the Big Boss may. Devices that unlocked
 		// with the old one stay unlocked.
 		async setBossPassword(gameId, password) {
-			const keyHash = await hashPassword(`bingo-boss|${gameId}|`, password);
+			const keyHash = await bossKeyHash(gameId, password);
 			await firestore.setDoc(firestore.doc(db, "games", gameId, "secrets", "boss"), { keyHash });
 		}
 	};
+}
+
+// The hash a Game's Boss Password is stored and unlocked with.
+export function bossKeyHash(gameId, password) {
+	return hashPassword(`bingo-boss|${gameId}|`, password);
 }
 
 // SHA-256 hex of the prefix and the trimmed password.

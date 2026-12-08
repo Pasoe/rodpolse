@@ -102,13 +102,69 @@ export function getFirestore() {
 	return { type: "db" };
 }
 
+// doc(collection) without a path gets a new random ID, as in Firestore.
 export function doc(parent, ...segments) {
+	if (parent.type === "collection" && !segments.length) {
+		segments = [autoId()];
+	}
 	const path = parent.type === "db" ? segments.join("/") : `${parent.path}/${segments.join("/")}`;
 	return { type: "doc", path, id: path.split("/").pop() };
 }
 
-export function collection(parent, name) {
-	return { type: "collection", path: `${parent.path}/${name}` };
+function autoId() {
+	const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+	return Array.from(crypto.getRandomValues(new Uint8Array(20)), (byte) => chars[byte % chars.length]).join("");
+}
+
+export function collection(parent, ...segments) {
+	const path = parent.type === "db" ? segments.join("/") : `${parent.path}/${segments.join("/")}`;
+	return { type: "collection", path };
+}
+
+// Queries support where() with "==" and "in", and orderBy(), which leaves out documents without the field, as Firestore
+// does. Firestore also needs a composite index for some queries; the fake doesn't.
+export function query(ref, ...constraints) {
+	return { type: "collection", path: ref.path, constraints: [...(ref.constraints ?? []), ...constraints] };
+}
+
+export function where(field, op, value) {
+	if (op !== "==" && op !== "in") {
+		throw new Error(`The fake Firestore doesn't support where(…, "${op}", …).`);
+	}
+	return { kind: "where", field, op, value };
+}
+
+export function orderBy(field, direction = "asc") {
+	return { kind: "orderBy", field, direction };
+}
+
+function queryDocs(store, ref) {
+	const prefix = `${ref.path}/`;
+	let docs = Object.keys(store)
+		.filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
+		.sort()
+		.map((path) => ({ id: path.slice(prefix.length), data: store[path] }));
+	for (const constraint of ref.constraints ?? []) {
+		if (constraint.kind === "where") {
+			const { field, op, value } = constraint;
+			docs = docs.filter(({ data }) => (op === "==" ? data[field] === value : value.includes(data[field])));
+		}
+	}
+	const orders = (ref.constraints ?? []).filter((constraint) => constraint.kind === "orderBy");
+	for (const { field } of orders) {
+		docs = docs.filter(({ data }) => field in data);
+	}
+	const comparable = (value) => (value instanceof Timestamp ? value.ms : value);
+	docs.sort((a, b) => {
+		for (const { field, direction } of orders) {
+			const [x, y] = [comparable(a.data[field]), comparable(b.data[field])];
+			if (x !== y) {
+				return (x < y ? -1 : 1) * (direction === "desc" ? -1 : 1);
+			}
+		}
+		return 0;
+	});
+	return docs.map(({ id, data }) => ({ id, exists: () => true, data: () => clone(data) }));
 }
 
 export function serverTimestamp() {
@@ -131,12 +187,7 @@ export function onSnapshot(ref, next, error) {
 				next(snapshotOf(store, ref));
 				return;
 			}
-			const prefix = `${ref.path}/`;
-			const docs = Object.keys(store)
-				.filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
-				.sort()
-				.map((path) => ({ id: path.slice(prefix.length), data: () => clone(store[path]) }));
-			next({ docs });
+			next({ docs: queryDocs(store, ref) });
 		} catch (failure) {
 			error?.(failure);
 		}
@@ -148,6 +199,10 @@ export function onSnapshot(ref, next, error) {
 
 export async function getDoc(ref) {
 	return snapshotOf(load(), ref);
+}
+
+export async function getDocs(ref) {
+	return { docs: queryDocs(load(), ref) };
 }
 
 export async function setDoc(ref, data, options) {

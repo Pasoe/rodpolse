@@ -1,7 +1,11 @@
 import { SQUARE_COUNT } from "./card.js";
 
-// A Game's Status moves draft → running ⇄ ended → archived. Until phase 3 every Game is Running or Ended.
+// A Game's Status moves draft → running ⇄ ended → archived. A Draft is being set up and can't be played yet; an
+// Archived Game is over for good and stays only to be looked back on.
 export const STATUS = { draft: "draft", running: "running", ended: "ended", archived: "archived" };
+
+// Only listed Games show in the Lobby. Unlisted ones are reached by their Game link.
+export const VISIBILITY = { unlisted: "unlisted", listed: "listed" };
 const MOVES = {
 	[STATUS.draft]: [STATUS.running],
 	[STATUS.running]: [STATUS.ended],
@@ -20,6 +24,11 @@ export function canResetGame(status) {
 
 export function canJoin(status) {
 	return status === STATUS.running || status === STATUS.ended;
+}
+
+// The Pools and Free Square are locked once a Game leaves Draft, as editing them would reshuffle every Card.
+export function canEditPools(status) {
+	return status === STATUS.draft;
 }
 
 // The Game's Item Pool and Instant Bingo Pool without repeated Items. Throws if the Item Pool can't fill a Card or the
