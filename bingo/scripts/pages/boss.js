@@ -3,11 +3,10 @@ import { FREE_INDEX, LINES, MILESTONES, dealCard, evaluate, tickedItemsOf } from
 import { STATUS, canMove, canResetGame, poolsOf } from "../domain/game.js";
 import { rankPlayers } from "../domain/leaderboard.js";
 import { inRound, rosterOf } from "../domain/roster.js";
-import { LIVE_GAME_ID, playUrl } from "../routes.js";
+import { playUrl } from "../routes.js";
 import { shuffle } from "../util/random.js";
 import { app, element } from "../ui/dom.js";
 import { renderStandings } from "../ui/standings.js";
-import { addMigrate } from "./migrate.js";
 
 // The Boss page's test data: the share of Players given the Instant Bingo, how far back their Points were reached, and
 // the most stray Ticks they get beside their Lines.
@@ -20,7 +19,6 @@ const TEST_DATA = { instantBingoShare: 0.3, minutesBack: 30, maxStrayTicks: 4 };
 // Test data Ticks random Lines on every Player's Card to try out the Leaderboard and the Tick Counts. It only writes
 // what the Card publishes, leaving the Ticks on the device alone, so a Card publishes over it on its next Tick, and
 // resetting the game clears it.
-// The live Game, until it is migrated, offers only Migrate (see pages/migrate.js).
 export async function initBoss(gameId) {
 	document.title = "Boss";
 	const header = element("header", "header");
@@ -32,12 +30,10 @@ export async function initBoss(gameId) {
 	anchor.href = gameUrl;
 	gameLink.append(anchor);
 	const gameState = element("p", "game-state", "Loading…");
-	const migrate = element("button", "boss-action migrate", "Migrate");
-	migrate.hidden = true;
 	const endOrResume = element("button", "boss-action", "End game");
 	const resetGame = element("button", "boss-action", "Reset game");
 	const controls = element("div", "boss-controls");
-	controls.append(gameState, migrate, endOrResume, resetGame);
+	controls.append(gameState, endOrResume, resetGame);
 	const note = element("p", "boss-note");
 	note.setAttribute("role", "status");
 	const board = element("section", "leaderboard");
@@ -50,7 +46,7 @@ export async function initBoss(gameId) {
 	const testNote = element("p", "boss-note");
 	testNote.setAttribute("role", "status");
 	app.replaceChildren(header, gameLink, controls, note, board, addTestData, testNote);
-	const buttons = [migrate, endOrResume, resetGame, addTestData];
+	const buttons = [endOrResume, resetGame, addTestData];
 	buttons.forEach((button) => {
 		button.type = "button";
 		button.disabled = true;
@@ -108,13 +104,6 @@ export async function initBoss(gameId) {
 		return button;
 	};
 
-	migrate.addEventListener("click", () => commit(
-		"Migrate the Game? Its title, Pools and Free Square are copied from game.json, and every Player in roster.json gets a Seat. Scores, Resets and whether the Game has ended stay as they are.",
-		"migrate the Game",
-		"Migrated the Game.",
-		(batch) => addMigrate(batch, gameId, game, players)
-	));
-
 	endOrResume.addEventListener("click", () => {
 		const isEnding = game.status === STATUS.running;
 		commit(
@@ -156,15 +145,10 @@ export async function initBoss(gameId) {
 		if (game === undefined) {
 			return;
 		}
-		const canMigrate = !game?.isMigrated && gameId === LIVE_GAME_ID;
 		title.textContent = game?.title ?? "";
 		document.title = game?.title ? `Boss – ${game.title}` : "Boss";
-		migrate.hidden = !canMigrate;
-		// Migrate and test data need to know the Players.
-		migrate.disabled = !canMigrate || players === null;
 		if (!game?.isMigrated) {
-			gameState.textContent = canMigrate ? "Migrate the Game before it can be played."
-				: game ? "This Game isn't ready yet." : "There is no Game at this link.";
+			gameState.textContent = game ? "This Game isn't ready yet." : "There is no Game at this link.";
 			[endOrResume, resetGame, addTestData].forEach((button) => {
 				button.disabled = true;
 			});
@@ -174,6 +158,7 @@ export async function initBoss(gameId) {
 			endOrResume.textContent = isRunning ? "End game" : "Resume game";
 			endOrResume.disabled = !canMove(game.status, isRunning ? STATUS.ended : STATUS.running);
 			resetGame.disabled = !canResetGame(game.status);
+			// Test data needs to know the Players.
 			addTestData.disabled = players === null;
 		}
 		if (players === null) {

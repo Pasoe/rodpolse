@@ -77,7 +77,7 @@ Give the user these steps, to do together:
 4. Open `/bingo/boss/?game=christmas-2026-test-1` and click Migrate.
 5. Check their own Card.
 
-Then, in a separate cleanup change:
+Then, in a separate cleanup change (done; the Migrate clauses left in `firestore.rules` go with phase 2's rewrite):
 
 - Remove the Migrate code, `roster.json`, the Card-page generation in `build.ps1` (keep `hands.json`) and the game fields in `game.json` (keep the password hashes).
 - Write anything phase 2 must know into [its file](2-permissions.md).

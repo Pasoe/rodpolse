@@ -30,13 +30,12 @@ Made with the user. Change them only with the user.
 
 URLs of pictures and JSON resolve against `baseUrl` from `scripts/baseUrl.js` (built on `import.meta.url`). `scripts/routes.js` builds the pages' URLs and holds the live Game's ID.
 
-Folders directly in `bingo/` are URLs. Until the phase 1 cleanup, `build.ps1` generates a redirect page per Player from `roster.json`, so initials must never equal a folder name (`boss`, `hands`, `play`, `scripts`). GitHub Pages builds the site with Jekyll, which leaves folders starting with `_` (`_dev`, `_docs`) off the website.
+Folders directly in `bingo/` are URLs. The live Game's original Players each have a redirect page there, generated in phase 1 and since kept as static files, so no new folder may take one of their initials. GitHub Pages builds the site with Jekyll, which leaves folders starting with `_` (`_dev`, `_docs`) off the website.
 
 ## Data model
 
 ```
 games/{gameId}                     the live Game keeps "christmas-2026-test-1"; new Games get auto-IDs
-  ended: bool                                          before phase 1; Migrate replaces it with status
   schemaVersion: 1                                     phase 1
   title, freeSquare, items[], instantBingoItems[]      phase 1 (the Item Pool and Instant Bingo Pool)
   seed                                                 phase 1 (live Game: its old salt; new Games: random)
@@ -59,7 +58,7 @@ bigBosses/{uid}                    { keyHash }         phase 2
 ## Invariants
 
 - **Card**: `dealCard(items, "<seed>|<initials>")`. The same seed and Item Pool deal the same Card on every device, so the Pools are locked once a Game leaves Draft: editing them reshuffles every Card and drops Ticks. `poolsOf()` in `domain/game.js` drops repeated Items and checks the Pools (at least 24 different Items, at least 1 Instant Bingo Item) before dealing.
-- **Instant Bingo**: the Instant Bingo Pool, shuffled once per Game from `"<seed>|instant-bingo"` and dealt by Seat: `deck[seat % deck.length]`. Seats are append-only. The live Game's Seats follow its `roster.json` order, so its Players keep their Items.
+- **Instant Bingo**: the Instant Bingo Pool, shuffled once per Game from `"<seed>|instant-bingo"` and dealt by Seat: `deck[seat % deck.length]`. Seats are append-only. The live Game's Seats follow the order of its phase 1 roster, so its Players keep their Items.
 - **Join**: one transaction creates `players/{initials}` with `score: 0`, `seat` = the Game's `seats`, the Game's `round` and `joinedAt`, and counts `seats` up. Initials match `[a-z0-9-]+`. A Game can be Joined while Running or Ended. Unknown initials are asked to confirm before Joining, so a typo doesn't add a Player.
 - **Ticks** live only on the device, in localStorage under `bingo:<seed>|<initials>`, beside `:instant-bingo`, `:resets` and, from phase 1, `:round`. They are saved as Item texts. The published `ticked` list only feeds the Tick Counts.
 - **Status** moves `draft → running ⇄ ended → archived` (`domain/game.js`). Archive takes the place of delete, because Firestore keeps a deleted document's subcollections.

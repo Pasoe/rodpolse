@@ -6,8 +6,7 @@ import { connectFirestore } from "./firebase.js";
 //
 // The Game document games/<gameId> holds { title, freeSquare, items, instantBingoItems, seed, status, round, seats,
 // schemaVersion }: the Item Pool and Instant Bingo Pool, the seed every Card is dealt from, the Game Status, the current
-// Round and the next free Seat. A Game without schemaVersion is from before phase 1 and holds only { ended } until the
-// Boss Migrates it.
+// Round and the next free Seat. A Game without schemaVersion is from before phase 1, and isn't ready to be played.
 //
 // Each Player has a document games/<gameId>/players/<initials> holding { seat, round, joinedAt, score, ticksToGo,
 // instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt }: their Seat, the Round their Score belongs
@@ -141,31 +140,6 @@ export async function connectGame(gameId) {
 						publishedAt: firestore.serverTimestamp()
 					}, { mergeFields: ["score", "ticksToGo", "instantBingo", "reachedAt", "ticked", "round", "publishedAt"] });
 				},
-				// Phase 1's one-off Migrate of a Game from before phase 1: its definition, Round 0 and a Seat for each
-				// Player of the roster, in order. Every other Player field is kept; a Player without a document gets one
-				// with a Score of 0. existing holds the initials of the Players that have a document.
-				migrate({ title, freeSquare, items, instantBingoItems, seed, status }, roster, existing) {
-					batch.set(gameDoc, {
-						title,
-						freeSquare,
-						items,
-						instantBingoItems,
-						seed,
-						status,
-						round: 0,
-						seats: roster.length,
-						schemaVersion: 1,
-						ended: firestore.deleteField()
-					}, { merge: true });
-					roster.forEach((player, seat) => {
-						const playerDoc = firestore.doc(players, player);
-						if (existing.has(player)) {
-							batch.set(playerDoc, { seat, round: 0 }, { merge: true });
-						} else {
-							batch.set(playerDoc, { score: 0, seat, round: 0 });
-						}
-					});
-				},
 				commit: () => batch.commit()
 			};
 		}
@@ -183,7 +157,7 @@ function toGame(data) {
 		items: data.items ?? [],
 		instantBingoItems: data.instantBingoItems ?? [],
 		seed: data.seed ?? "",
-		status: data.status ?? (data.ended === true ? STATUS.ended : STATUS.running),
+		status: data.status ?? STATUS.running,
 		round: data.round ?? 0,
 		seats: data.seats ?? 0
 	};
