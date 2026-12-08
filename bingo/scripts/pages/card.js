@@ -6,7 +6,6 @@ import { buildCardView, fitText, renderState, renderTickCounts } from "../ui/car
 import { observeSize } from "../ui/dom.js";
 import { mountGarland } from "../ui/garland.js";
 import { showLeaderboard } from "../ui/leaderboard.js";
-import { showMessage } from "../ui/page.js";
 import { RAIN_SAUSAGES, createSausageSky } from "../ui/sausageSky.js";
 import { createShake } from "../ui/shake.js";
 import { createToast } from "../ui/toast.js";
@@ -35,7 +34,6 @@ export async function initCard(store, game, player, data) {
 	// card is from this Round, so a Tick knows whether to start it.
 	let seen = { round: game.round, resets: data.resets ?? 0 };
 	let isStoredInRound = data.card?.round === game.round;
-	let isReleased = false;
 	showLeaderboard(view.leaderboard, store, {
 		player,
 		onStanding: (standing) => {
@@ -54,12 +52,6 @@ export async function initCard(store, game, player, data) {
 				announce("Card reset by the Boss");
 			}
 			return result;
-		},
-		onReleased: () => {
-			if (!isReleased) {
-				isReleased = true;
-				showMessage(`The Boss Released ${player.toUpperCase()}. Reload this page to play again.`);
-			}
 		}
 	});
 

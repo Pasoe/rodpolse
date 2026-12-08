@@ -19,13 +19,14 @@ Made with the user. Change them only with the user.
 | A Player is their Account name in every Game; there are no separate initials (phase 5) | The user's choice. Players from before keep their initials. |
 | Ticks are stored on the Player in Firestore, so every device signed in to the Account shows and changes the same Card (phase 5) | The user's choice. Two devices with their own Ticks would publish different Scores. |
 | A device signed in anonymously when it creates an Account links that anonymous user to it, keeping its uid (phase 5) | The user's choice. Its Cards, Boss unlocks and created Games carry over untouched. Anonymous sign-in stays on in the Firebase console, so devices that haven't come back yet can still link. |
-| An unclaimed Player is Claimed by the Account whose name equals its ID (phase 5) | The user's choice. |
+| An Account is the Player keyed by its name, in every Game (phase 6). Nothing records or checks which Account a Player belongs to; a `uid` stored on a Player before phase 6 is left in place and ignored | The user's choice. Names are unique, so the name alone says whose Player it is. |
 | A lost password is reset by hand in the Firebase console (phase 5) | The user's choice. With no real email, Firebase can't send a reset link, and resetting from the Big Boss page would need a server. |
 | Migrate the live Game in place (phase 1) | Keeps its Cards, Ticks and Scores. |
 | Any Account creates Games, with no limit, and the Lobby shows every Game once Running | The user's choice. Only the Big Boss created Games until phase 4. Games could be unlisted until that was dropped, as unlisted never made a Game private: anyone with the link could read it. |
 | A Game's Bosses are shown by their Account name and when they unlocked, and any Boss removes any other (phase 4, names from phase 5) | The user's choice. Unlocks from before Accounts show a short device ID. |
 | A Game's link is its invite; the team Password is gone (phase 2) | Auto-IDs are unguessable. |
-| A Player's Card publishes only from the Account that Claimed it; a Boss Releases it to move it (phase 2) | Stops anyone overwriting someone else's Score. Release also Resets the Player, as the user chose. |
+| A Player's Card publishes only from the Account named like it; a Boss can Reset it. Claim and Release, which tied a Player to a uid from phase 2, are gone (phase 6) | Stops anyone overwriting someone else's Score. Release was only needed to move Players from before Accounts, and it Reset them, wiping their Score. |
+| A Player Joined before phase 5 under initials that aren't any Account's name belongs to nobody: it stays on the Leaderboard, but nobody can Tick it (phase 6) | The user's choice. It only affects one old Game, which is history. |
 
 ## Architecture
 
@@ -57,7 +58,7 @@ games/{gameId}                     the live Game keeps "christmas-2026-test-1"; 
 games/{gameId}/players/{initials}  keyed by Account name from phase 5; older Players keep their initials
   score, ticksToGo, instantBingo, reachedAt: { "1".."5": time }, resets, ticked[]   phase 0
   seat, round, joinedAt, publishedAt                   phase 1
-  uid                                                  phase 2 (the device that claimed the Player; the Account from phase 5)
+  uid                                                  phase 2 to 5 (the device, then the Account, that claimed the Player); ignored from phase 6
   card: { round, items[], instantBingo }               phase 5 (the Ticks: Ticked Items as texts, and the Instant Bingo's Tick)
 
 games/{gameId}/secrets/boss        { keyHash }         phase 2; no client can read it
@@ -72,8 +73,8 @@ bigBosses/{uid}                    { keyHash }         phase 2
 - **Card**: `dealCard(items, "<seed>|<initials>")`. The same seed and Item Pool deal the same Card on every device, so the Pools are locked once a Game leaves Draft: editing them reshuffles every Card and drops Ticks. `poolsOf()` in `domain/game.js` drops repeated Items and checks the Pools (at least 24 different Items, at least 1 Instant Bingo Item) before dealing.
 - **Instant Bingo**: the Instant Bingo Pool, shuffled once per Game from `"<seed>|instant-bingo"` and dealt by Seat: `deck[seat % deck.length]`. Seats are append-only. The live Game's Seats follow the order of its phase 1 roster, so its Players keep their Items.
 - **Account** (phase 5): a name and password. The name is lower-cased and trimmed, matches `[a-z0-9-]+` and has at most 24 characters; `domain/account.js` holds `ACCOUNT_DOMAIN` (`bingo.xn--rdplse-byac.dk`, a subdomain of the site's own domain that receives no mail) and turns names into emails and back. Firebase errors are mapped to name-only messages; `error.message`, which holds the email, is never shown. Creating an Account writes `users/{uid}` once. Names can't be changed.
-- **Own Player** (phase 5): the play page opens the Player whose `uid` is the Account's (which also finds Players Joined under other initials before phase 5), else the Player keyed by the Account name. With none, the Join page offers one button, "Join as NAME". `?player=` in old links is ignored.
-- **Join**: one transaction creates `players/{name}` with `score: 0`, `seat` = the Game's `seats`, the Game's `round`, `joinedAt` and the Account's `uid`, and counts `seats` up. A Game can be Joined while Running or Ended.
+- **Own Player** (phase 6): the play page opens the Player keyed by the Account name straight into its Card, whatever `uid` it holds. With none, the Join page offers one button, "Join as NAME". `?player=` in old links is ignored.
+- **Join**: one transaction creates `players/{name}` with `score: 0`, `seat` = the Game's `seats`, the Game's `round` and `joinedAt`, and counts `seats` up. A Game can be Joined while Running or Ended. Code from before phase 6 also writes its own `uid`, which the rules still allow.
 - **Ticks** (phase 5) live on the Player's `card`, as Item texts, and every open Card follows it live, so all devices of the Account show the same. A Tick is one `update`: `arrayUnion`/`arrayRemove` on `card.items`, or `card.instantBingo`, so two devices Ticking at once keep both Ticks. A `card` from an older Round counts as empty, and the first Tick of a Round writes the whole `card`. Ticks from before phase 5, in localStorage under `bingo:<seed>|<initials>` (beside `:instant-bingo`, `:resets` and `:round`), are written to `card` once when the Card opens, if they are from the current Round and no Reset since, then removed. The published `ticked` list only feeds the Tick Counts.
 - **Publishing** (phase 5): every device of the Account evaluates the same `card`, and publishes only when the stored `card` changed since it last looked and the stored Score differs, so a Boss's test data stays until the next Tick. A Point already in `reachedAt` keeps its time.
 - **Status** moves `draft → running ⇄ ended → archived` (`domain/game.js`). Archive takes the place of delete, because Firestore keeps a deleted document's subcollections. A Draft or Archived Game can't be Joined, and its play page says so instead of showing a Card; an Archived Game's Leaderboard is final, like an Ended one's. The Boss page starts a Draft only if `poolsOf()` accepts its Pools.
@@ -89,8 +90,6 @@ bigBosses/{uid}                    { keyHash }         phase 2
   - The Leaderboard and Tick Counts ignore Players from older rounds; the Boss page lists them with no Score.
 - **Reset of one Player**: Score fields and `card` cleared and `resets + 1`. Open Cards clear as `card` goes, and say so when they see `resets` change.
 - **Ended**: Cards can still be Ticked, but publish nothing until the Game resumes, then publish their current state.
-- **Claim**: Join sets the Player's `uid` to the joining Account's. Opening the play page when the Player keyed by the Account name has no `uid` (Players from before phase 2, or Released ones) Claims it in a transaction. A Player whose `uid` is another Account's shows a message instead and publishes nothing.
-- **Release**: a Reset that also deletes `uid`. Open Cards see their `uid` go, stop publishing and ask for a reload; the Account named like the Player Claims it when it opens the Game.
 
 ## Permissions
 
@@ -114,9 +113,9 @@ Which fields each role may change:
 | `bosses/{uid}` | created by that uid with the right `keyHash` (unlocking); deleted by a Boss (Remove) |
 | `users/{uid}` | created once by that uid, with `name` its `accountName()` and `createdAt` the request time; never changed |
 | Player `seat`, `joinedAt` | set once on Join, of the Player keyed by `accountName()` |
-| Player `uid` | set on Join or Claim, only to the writing Account's own uid and only on the Player keyed by its name; only a Boss removes it (Release) |
-| Player `card` | the Player's uid, while Running or Ended, with `card.round` the Game's `round`, at most 24 `items` and a bool `instantBingo`; a Boss deletes it (Reset, Release) |
-| Player Score fields | the claiming uid, while Running and in the current round; a Boss for Resets, Releases and test data |
+| Player `uid` | nobody, from phase 6; allowed on Join only as the writing Account's own uid, for code from before phase 6. A Reset doesn't touch it |
+| Player `card` | the Account named like the Player, while Running or Ended, with `card.round` the Game's `round`, at most 24 `items` and a bool `instantBingo`; a Boss deletes it (Reset) |
+| Player Score fields | the Account named like the Player, while Running and in the current round; a Boss for Resets and test data |
 
 Reads: every Account may `get` a Game, read its Players and read `users`. Every Account may `list` Games. `secrets` are never readable. `bosses/{uid}` is readable by that uid and by the Game's Bosses, who may also list them; a collection-group `list` of `bosses` is allowed only for documents whose `uid` is the reader's (My Games). `bigBosses/{uid}` only by that uid.
 
@@ -125,8 +124,8 @@ Known limits, accepted for a team game:
 - A weak password can be guessed by scripting many attempts, since Firestore has no rate limit.
 - The old Boss Password hash is public in git history, so the Big Boss Password must be a new one.
 - Any Account can count `seats` up by one without creating a Player, which only skips a Seat: the Game's rule can't see the Player document's ID to check it.
-- An unclaimed Player is Claimed by the Account named like it, so whoever creates that name first gets it.
-- A device that signs in to an existing Account, rather than creating one, leaves the Cards and unlocks of its anonymous uid behind. A Boss Releases such a Card so the Account Claims it; Bosses unlock again with the Boss Password.
+- A Player belongs to the Account named like it, so whoever creates that name first gets it: people are trusted to use their own initials.
+- A device that signs in to an existing Account, rather than creating one, leaves the unlocks of its anonymous uid behind; Bosses unlock again with the Boss Password. Its Cards need nothing, as the Account named like the Player owns it.
 - A forgotten password needs the Big Boss in the Firebase console.
 - Any Account can create any number of Games, all shown in the Lobby, so it can be spammed; the Big Boss can Archive them.
 
@@ -146,7 +145,7 @@ The redirects keep the live Game's ID in one place, `LIVE_GAME_ID` in `scripts/r
 ## Firestore rules
 
 - They live in `bingo/firestore.rules`. There is no CLI deploy: the user pastes the file into the Firebase console (Firestore Database → Rules → Publish), so tell the user whenever it changes.
-- One clause per kind of write (create, status, Reset game, edit, Join, Claim, Score, Reset and Release, unlock, Remove), each checking the request's own data before it fetches any document, so a write only spends access calls in the clause it matches.
+- One clause per kind of write (create, status, Reset game, edit, Join, Tick, Score, Reset, unlock, Remove), each checking the request's own data before it fetches any document, so a write only spends access calls in the clause it matches.
 - Tested on the Firestore emulator, see [testing.md](testing.md#rule-tests).
 - Deploy order: the rules must accept what both the deployed code and the new code write, unless a phase plans a cutover (phases 1, 2 and 5 do). Publish the rules first, then push the code. Pages left open from before keep running the old code until they are reloaded.
 - Limits: 10 `get()`/`getAfter()`/`exists()` calls per write and 20 per batch or transaction. Each write in a batch counts its own calls, even of a document another write in the batch already fetched ([Firebase's example](https://firebase.google.com/docs/firestore/manage-data/transactions#security_rules_limits)); only repeats within one write's evaluation may be cached. A Boss's Score write can take 3 calls (two `exists()` and the Game), so the Boss page writes test data in one batch per Player, committed together.

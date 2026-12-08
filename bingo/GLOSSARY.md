@@ -52,14 +52,14 @@ A Player's place in the order Players Joined the Game, counted from 0. It picks 
 ### Players and Cards
 
 **Player**:
-An Account taking part in a Game, identified by the Account name. Players from before Accounts keep their initials.
+An Account taking part in a Game: the Player keyed by the Account's name is that Account's. Players from before Accounts keep their initials, and belong to the Account with those initials as its name, if there is one.
 _Avoid_: user, participant
 
 **Roster**:
 The Players of a Game, by name, in Seat order.
 
 **Boss**:
-Anyone running a Game, who can edit and Start it, End, resume, Reset and Archive it, Reset and Release its Players, and remove its other Bosses. Whoever creates a Game is its first Boss; anyone who unlocks its Boss page with the Boss Password becomes another. A removed Boss can unlock again with the Boss Password.
+Anyone running a Game, who can edit and Start it, End, resume, Reset and Archive it, Reset its Players, and remove its other Bosses. Whoever creates a Game is its first Boss; anyone who unlocks its Boss page with the Boss Password becomes another. A removed Boss can unlock again with the Boss Password.
 _Avoid_: admin
 
 **Boss Password**:
@@ -70,12 +70,6 @@ The site owner, who is a Boss of every Game, sees every Game on the Big Boss pag
 
 **Big Boss Password**:
 The word that unlocks the Big Boss page and makes an Account the Big Boss.
-
-**Claim**:
-An Account taking a Player that nobody owns: one from before Accounts, or a Released one, whose name is the Account's. Only that Account publishes the Player's Score; any other Account is asked to get the Boss to Release it.
-
-**Release**:
-The Boss freeing a Player from the Account that owns it, so the Account with its name can Claim it. It also Resets the Player.
 
 **Reset**:
 The Boss clearing a Player's Ticks and setting their Score back to 0. A closed Card is cleared the next time it is opened.

@@ -1,4 +1,4 @@
-# Phase 6: Skins
+# Phase 8: Skins
 
 Read [design.md](../design.md) first; this file only adds the order of work.
 
@@ -14,7 +14,7 @@ Made with the user; fold them into design.md's Decisions table when the phase is
 | The font list is web-safe stacks plus a few web fonts self-hosted in `bingo/fonts/`. No Google Fonts | The user's choice. No third party sees the visitors, and the fonts work offline from the cache. |
 | The heading font replaces today's Georgia (title, headings, Squares, ...); the body font replaces the system font | The user's choice. |
 | A Game doesn't track the Skin it was copied from; a Boss who wants a changed Skin picks it again | The user's choice. Keeps the Game's `skin` a plain copy. |
-| The default Skin is the current `:root` values in `bingo.css`, in the repo. A Game with no Skin, or with one that doesn't validate, falls back to it | The live Game and every Game from before phase 6 keep their look. |
+| The default Skin is the current `:root` values in `bingo.css`, in the repo. A Game with no Skin, or with one that doesn't validate, falls back to it | The live Game and every Game from before phase 8 keep their look. |
 | Skins live in a shared `skins` collection. Any Account saves one and its uid owns it; only the owner edits or deletes it, and the Big Boss deletes any | The user's choice. Same ownership model as Games, without passwords. |
 | Picking a Skin copies its values onto the Game, not a reference | Loading a Game stays one read, and later edits to a Skin don't change running Games. |
 | Only a Game's pages are skinned: Join, Card and Boss page. The Lobby, Create Game and the Big Boss page keep the default | The user's choice. |
@@ -69,9 +69,9 @@ games/{gameId}
 
 ## Completion criteria
 
-- On the fake Firestore, a Game with no Skin, the live Game included, looks exactly as before phase 6.
+- On the fake Firestore, a Game with no Skin, the live Game included, looks exactly as before phase 8.
 - A Boss picks a Skin from the pool; the Join page, the Cards and the Boss page show its colours, fonts and garland setting after a reload. Editing the Skin afterwards doesn't change the Game.
 - A Skin with the garland off shows no garland and no empty frame around the Card.
 - A Skin saved by one Account can't be edited or deleted by another, but can by the Big Boss.
-- The rules refuse a Skin or Game `skin` with a bad colour, an unknown font, a missing colour, or extra keys, while every phase 2–5 rule still holds: `npm test` in `bingo/_dev/rules-test/` passes.
+- The rules refuse a Skin or Game `skin` with a bad colour, an unknown font, a missing colour, or extra keys, while every phase 2–7 rule still holds: `npm test` in `bingo/_dev/rules-test/` passes.
 - GLOSSARY.md, design.md and the roadmap in README.md are up to date.

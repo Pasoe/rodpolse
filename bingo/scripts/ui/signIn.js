@@ -25,10 +25,8 @@ export function showSignIn({ signIn, createAccount }) {
 		const error = element("p", "error");
 		error.setAttribute("role", "alert");
 		form.append(nameLabel, name, passwordLabel, password, signInButton, createButton, error);
-		const hint = element("p", "sign-in-hint",
-			"Same name and password on every device, and you get the same Cards. New here? Pick a name and password, then Create account.");
 		const gate = element("div", "gate");
-		gate.append(element("h1", "title", "Bingo"), form, hint);
+		gate.append(element("h1", "title", "Bingo"), form);
 		app.replaceChildren(gate);
 		name.focus();
 

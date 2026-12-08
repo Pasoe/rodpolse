@@ -28,8 +28,8 @@ const STATUS_ACTION = { [STATUS.draft]: "Start game", [STATUS.running]: "End gam
 
 // Asks for the Game's Boss Password unless this Account is already a Boss of the Game or the Big Boss. Then ends,
 // resumes and Resets the Game, changes its Boss Password, shows its Game link, and lists every Player live with
-// buttons to Reset and Release them. A Reset sets the Score to 0, deletes the Player's card and counts up their resets,
-// which clears the Ticks on every open Card (see pages/card.js); a Release also unclaims the Player. Resetting the
+// buttons to Reset them. A Reset sets the Score to 0, deletes the Player's card and counts up their resets, which
+// clears the Ticks on every open Card (see pages/card.js). Resetting the
 // game starts the next Round, which clears every Card and Score the same way, and resumes the Game.
 // Test data Ticks random Lines on every Player's Card to try out the Leaderboard and the Tick Counts. It only writes
 // what the Card publishes, leaving the Player's card alone, so a Card publishes over it on its next Tick, and
@@ -144,21 +144,15 @@ export async function initBoss(gameId) {
 		batch.setTestScore(player, { score, ticksToGo, instantBingo: isInstantBingo, reachedAt, ticked: tickedItems }, game.round);
 	};
 
-	// Reset and Release for each Player. Release also unclaims the Player, so the Account with its name can claim it.
+	// Reset for each Player.
 	const playerActions = (standing) => {
 		const name = standing.initials.toUpperCase();
 		const reset = element("button", "reset", "Reset");
+		reset.type = "button";
 		reset.addEventListener("click", () => commit(`Reset ${name}? Their Score goes back to 0 and their Card is cleared.`,
 			`reset ${name}`, `Reset ${name}.`, (batch) => batch.resetPlayer(standing.initials)));
-		const release = element("button", "reset", "Release");
-		release.addEventListener("click", () => commit(
-			`Release ${name}? Their Score goes back to 0, their Card is cleared, and the Account named ${name} gets it when it opens the Game.`,
-			`release ${name}`, `Released ${name}.`, (batch) => batch.releasePlayer(standing.initials)));
 		const actions = element("span", "player-actions");
-		actions.append(reset, release);
-		actions.querySelectorAll("button").forEach((button) => {
-			button.type = "button";
-		});
+		actions.append(reset);
 		return actions;
 	};
 

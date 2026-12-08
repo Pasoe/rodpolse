@@ -32,13 +32,7 @@ export async function initPlay(gameId) {
 		showJoin(store, game);
 		return;
 	}
-	// Claiming may find the Player claimed meanwhile, by another Account.
-	const owner = own.data.uid ?? await store.claim(own.id);
-	if (owner !== store.uid) {
-		showMessage(`${own.id.toUpperCase()} belongs to another Account. To play it, ask the Boss to Release ${own.id.toUpperCase()}, then reload this page.`);
-		return;
-	}
-	await initCard(store, game, own.id, { ...own.data, uid: owner });
+	await initCard(store, game, own.id, own.data);
 }
 
 // The Join page, with the Leaderboard below: one button that Joins the Account as a new Player under its name.
@@ -68,7 +62,7 @@ function showJoin(store, game) {
 		event.preventDefault();
 		button.disabled = true;
 		try {
-			// If the Player was added meanwhile, the reload opens or claims it all the same.
+			// If the Player was added meanwhile, the reload opens it all the same.
 			await store.join();
 			location.reload();
 		} catch (failure) {

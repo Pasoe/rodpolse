@@ -22,7 +22,8 @@ const bossHash = (gameId, password) => sha256(`bingo-boss|${gameId}|${password}`
 const bigBossHash = (password) => sha256(`bingo-big-boss|${password}`);
 
 // Who the tests act as: Accounts, each named like its uid. The creator unlocked the Game by creating it, alice holds
-// Player alice, bob is named like the unclaimed Player bob, carol has no Player, big is the Big Boss.
+// Player alice, bob holds Player bob, whose stored uid is carol's from before phase 6, carol has no Player, big is the
+// Big Boss.
 const CREATOR = "creator";
 const ALICE = "alice";
 const BOB = "bob";
@@ -48,7 +49,7 @@ before(async () => {
 
 after(() => env.cleanup());
 
-// A Running Game in Round 1 with two Players: alice Claimed by alice, bob unclaimed. And a Draft.
+// A Running Game in Round 1 with two Players: alice holding alice's uid, bob holding carol's. And a Draft.
 beforeEach(async () => {
 	await env.clearFirestore();
 	await env.withSecurityRulesDisabled(async (context) => {
@@ -66,7 +67,7 @@ beforeEach(async () => {
 		await setDoc(doc(db, "games", GAME, "players", ALICE), {
 			uid: ALICE, score: 1, seat: 0, round: 1, joinedAt: Timestamp.now(), resets: 0, card: { round: 1, items: ["a"], instantBingo: false }
 		});
-		await setDoc(doc(db, "games", GAME, "players", BOB), { score: 0, seat: 1, round: 1 });
+		await setDoc(doc(db, "games", GAME, "players", BOB), { uid: CAROL, score: 0, seat: 1, round: 1 });
 		await setDoc(doc(db, "users", ALICE), { name: ALICE, createdAt: Timestamp.now() });
 		await setDoc(doc(db, "secrets", "bigBoss"), { keyHash: bigBossHash(BIG_BOSS_PASSWORD) });
 		await setDoc(doc(db, "bigBosses", BIG), { keyHash: bigBossHash(BIG_BOSS_PASSWORD) });
@@ -110,10 +111,10 @@ const join = (db, player, change = (data) => data, gameId = GAME) => runTransact
 
 const score = (overrides = {}) => ({ score: 2, ticksToGo: 3, instantBingo: true, ticked: ["a"], round: 1, publishedAt: serverTimestamp(), ...overrides });
 
-const resetWrite = (release) => ({
+const resetWrite = (overrides = {}) => ({
 	score: 0, ticksToGo: deleteField(), instantBingo: deleteField(), reachedAt: deleteField(), ticked: deleteField(), card: deleteField(),
 	resets: increment(1),
-	...(release ? { uid: deleteField() } : {})
+	...overrides
 });
 
 // Each user's Firestore remembers its uid, for join().
@@ -133,7 +134,7 @@ describe("Accounts", () => {
 				"create a user": () => setDoc(doc(user(), "users", BOB), { name: BOB, createdAt: serverTimestamp() }),
 				"create a Game": () => createGame(Object.assign(user(), { uid: BOB }), BOB),
 				"Join": () => join(Object.assign(user(), { uid: BOB }), BOB),
-				"Claim": () => updateDoc(playerDoc(user(), BOB), { uid: BOB }),
+				"Tick": () => updateDoc(playerDoc(user(), BOB), card()),
 				"unlock": () => setDoc(bossDoc(user(), BOB), { uid: BOB, keyHash: bossHash(GAME, BOSS_PASSWORD), unlockedAt: serverTimestamp() }),
 				"unlock as the Big Boss": () => setDoc(doc(user(), "bigBosses", BOB), { keyHash: bigBossHash(BIG_BOSS_PASSWORD) })
 			};
@@ -288,7 +289,11 @@ describe("Players", () => {
 		await assertSucceeds(getDocs(collection(as(BOB), "games", GAME, "players")));
 	});
 
-	test("Join takes the next Seat in the current Round, under the Account's name and uid", async () => {
+	test("Join takes the next Seat in the current Round, under the Account's name", async () => {
+		await assertSucceeds(join(db(CAROL), CAROL, ({ uid, ...data }) => data));
+	});
+
+	test("Join from code before phase 6 also sends the Account's own uid", async () => {
 		await assertSucceeds(join(db(CAROL), CAROL));
 	});
 
@@ -311,17 +316,13 @@ describe("Players", () => {
 		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), { joinedAt: serverTimestamp() }));
 	});
 
-	test("an unclaimed Player is Claimed only by the Account named like it, for its own uid", async () => {
-		await assertFails(updateDoc(playerDoc(as(BOB), BOB), { uid: ALICE }));
-		await assertFails(updateDoc(playerDoc(as(CAROL), BOB), { uid: CAROL }));
-		await assertSucceeds(updateDoc(playerDoc(as(BOB), BOB), { uid: BOB }));
+	test("nobody changes a Player's uid", async () => {
+		await assertFails(updateDoc(playerDoc(as(BOB), BOB), { uid: BOB }));
+		await assertFails(updateDoc(playerDoc(as(CAROL), BOB), { uid: ALICE }));
+		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), { uid: BOB }));
 	});
 
-	test("a Claimed Player can't be Claimed again", async () => {
-		await assertFails(updateDoc(playerDoc(as(BOB), ALICE), { uid: BOB }));
-	});
-
-	test("the Player's Account Ticks while Running or Ended, in the current Round", async () => {
+	test("the Account named like the Player Ticks while Running or Ended, in the current Round", async () => {
 		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), card()));
 		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), { "card.items": arrayUnion("c") }));
 		await assertSucceeds(updateDoc(playerDoc(as(ALICE), ALICE), { "card.items": arrayRemove("a") }));
@@ -332,10 +333,14 @@ describe("Players", () => {
 		await assertFails(updateDoc(playerDoc(as(ALICE), ALICE), card()));
 	});
 
-	test("nobody else Ticks, not even a Boss", async () => {
+	test("the Account named like the Player Ticks also when the stored uid is another's", async () => {
+		await assertSucceeds(updateDoc(playerDoc(as(BOB), BOB), card()));
+	});
+
+	test("nobody else Ticks, not even a Boss or the Account whose uid the Player holds", async () => {
 		await assertFails(updateDoc(playerDoc(as(BOB), ALICE), card()));
 		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), card()));
-		await assertFails(updateDoc(playerDoc(as(BOB), BOB), card()));
+		await assertFails(updateDoc(playerDoc(as(CAROL), BOB), card()));
 	});
 
 	test("a Card is refused in another Round, malformed, or with other fields", async () => {
@@ -347,12 +352,14 @@ describe("Players", () => {
 		await assertFails(updateDoc(playerDoc(as(ALICE), ALICE), { ...card(), score: 3 }));
 	});
 
-	test("the Claiming uid publishes the Score while Running, in the current Round", async () => {
+	test("the Account named like the Player publishes the Score while Running, in the current Round, whatever uid it holds", async () => {
 		await assertSucceeds(setDoc(playerDoc(as(ALICE), ALICE), score(), { merge: true }));
+		await assertSucceeds(setDoc(playerDoc(as(BOB), BOB), score(), { merge: true }));
 	});
 
-	test("nobody else publishes a Player's Score", async () => {
+	test("nobody else publishes a Player's Score, not even the Account whose uid it holds", async () => {
 		await assertFails(setDoc(playerDoc(as(BOB), ALICE), score(), { merge: true }));
+		await assertFails(setDoc(playerDoc(as(CAROL), BOB), score(), { merge: true }));
 	});
 
 	test("a Score is refused in another Round, while Ended, or without publishedAt", async () => {
@@ -372,20 +379,21 @@ describe("Players", () => {
 		await assertSucceeds(setDoc(playerDoc(as(CREATOR), ALICE), score(), { merge: true }));
 	});
 
-	test("a Boss Resets and Releases a Player, also while Ended; nobody else", async () => {
-		await assertFails(setDoc(playerDoc(as(ALICE), ALICE), resetWrite(false), { merge: true }));
-		await assertFails(setDoc(playerDoc(as(BOB), ALICE), resetWrite(true), { merge: true }));
-		await assertSucceeds(setDoc(playerDoc(as(CREATOR), ALICE), resetWrite(false), { merge: true }));
+	test("a Boss Resets a Player, also while Ended; nobody else", async () => {
+		await assertFails(setDoc(playerDoc(as(ALICE), ALICE), resetWrite(), { merge: true }));
+		await assertFails(setDoc(playerDoc(as(BOB), ALICE), resetWrite(), { merge: true }));
+		await assertSucceeds(setDoc(playerDoc(as(CREATOR), ALICE), resetWrite(), { merge: true }));
 		await setStatus("ended");
-		await assertSucceeds(setDoc(playerDoc(as(BIG), ALICE), resetWrite(true), { merge: true }));
+		await assertSucceeds(setDoc(playerDoc(as(BIG), ALICE), resetWrite(), { merge: true }));
 	});
 
 	test("a Reset must delete the Card", async () => {
-		const { card: _, ...keepCard } = resetWrite(false);
+		const { card: _, ...keepCard } = resetWrite();
 		await assertFails(setDoc(playerDoc(as(CREATOR), ALICE), keepCard, { merge: true }));
 	});
 
-	test("a Boss doesn't hand a Player to someone else", async () => {
-		await assertFails(updateDoc(playerDoc(as(CREATOR), ALICE), { uid: BOB }));
+	test("a Reset doesn't touch uid", async () => {
+		await assertFails(setDoc(playerDoc(as(CREATOR), ALICE), resetWrite({ uid: deleteField() }), { merge: true }));
+		await assertFails(setDoc(playerDoc(as(CREATOR), ALICE), resetWrite({ uid: BOB }), { merge: true }));
 	});
 });

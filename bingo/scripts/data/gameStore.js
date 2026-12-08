@@ -11,23 +11,22 @@ import { connectFirestore } from "./firebase.js";
 // phase 3. Games made before every Game was listed may still hold a visibility field, which nothing reads.
 //
 // Each Player has a document games/<gameId>/players/<player>, keyed by the name of the Account that Joined, or by the
-// initials of Players from before Accounts. It holds { uid, seat, round, joinedAt, score, ticksToGo, instantBingo,
-// reachedAt: { "1": time, ... }, resets, ticked, publishedAt, card: { round, items, instantBingo } }: the Account the
-// Player belongs to, their Seat, the Round their Score belongs to, when they Joined, whether the Instant Bingo is
-// Ticked, the server time each Score was reached, how many times the Boss has Reset the Player, the Ticked Squares'
-// Items for the Tick Counts, when their Score was last published, and their Ticks: the Ticked Items as texts and the
-// Instant Bingo's Tick, in a Round. A card from an older Round counts as no Ticks. A Player without uid is unclaimed:
-// Released, or from before phase 2.
+// initials of Players from before Accounts. The Player keyed by an Account's name is that Account's. It holds { seat,
+// round, joinedAt, score, ticksToGo, instantBingo, reachedAt: { "1": time, ... }, resets, ticked, publishedAt, card:
+// { round, items, instantBingo } }: their Seat, the Round their Score belongs to, when they Joined, whether the Instant
+// Bingo is Ticked, the server time each Score was reached, how many times the Boss has Reset the Player, the Ticked
+// Squares' Items for the Tick Counts, when their Score was last published, and their Ticks: the Ticked Items as texts
+// and the Instant Bingo's Tick, in a Round. A card from an older Round counts as no Ticks. Players from before phase 6
+// may also hold a uid, which nothing reads.
 //
 // Games and Players are handed out as plain objects, with times in milliseconds.
 export async function connectGame(gameId) {
-	const { firestore, db, uid, name } = await connectFirestore();
+	const { firestore, db, name } = await connectFirestore();
 	const gameDoc = firestore.doc(db, "games", gameId);
 	const players = firestore.collection(gameDoc, "players");
 
 	return {
-		// The signed-in Account's uid and name.
-		uid,
+		// The signed-in Account's name, which is its Player's ID.
 		name,
 
 		// The Game, or null if there is none with this ID.
@@ -41,15 +40,8 @@ export async function connectGame(gameId) {
 			return snapshot.exists() ? toPlayer(snapshot.data({ serverTimestamps: "estimate" })) : null;
 		},
 
-		// The Account's own Player as { id, data }: the one it owns, which may have other initials if it Joined before
-		// Accounts, else the one keyed by its name, owned by anyone or nobody. null if there is neither.
+		// The Account's own Player as { id, data }: the one keyed by its name, or null if there is none.
 		async findOwnPlayer() {
-			const owned = (await firestore.getDocs(firestore.query(players, firestore.where("uid", "==", uid)))).docs
-				.map((doc) => ({ id: doc.id, data: toPlayer(doc.data({ serverTimestamps: "estimate" })) }))
-				.sort((a, b) => (a.id === name ? -1 : b.id === name ? 1 : (a.data.seat ?? 0) - (b.data.seat ?? 0)));
-			if (owned.length) {
-				return owned[0];
-			}
 			const named = await this.loadPlayer(name);
 			return named ? { id: name, data: named } : null;
 		},
@@ -80,28 +72,9 @@ export async function connectGame(gameId) {
 				if (!game?.isMigrated || !canJoin(game.status)) {
 					throw new Error("This Game can't be joined.");
 				}
-				transaction.set(playerDoc, { score: 0, seat: game.seats, round: game.round, joinedAt: firestore.serverTimestamp(), uid });
+				transaction.set(playerDoc, { score: 0, seat: game.seats, round: game.round, joinedAt: firestore.serverTimestamp() });
 				transaction.update(gameDoc, { seats: game.seats + 1 });
 				return true;
-			});
-		},
-
-		// Claims an unclaimed Player for the Account, which the rules allow only for the Player keyed by its name.
-		// Resolves to the uid of the Account the Player belongs to now, which is someone else's if it was already
-		// claimed, or null if there is no such Player.
-		claim(player) {
-			const playerDoc = firestore.doc(players, player);
-			return firestore.runTransaction(db, async (transaction) => {
-				const snapshot = await transaction.get(playerDoc);
-				if (!snapshot.exists()) {
-					return null;
-				}
-				const owner = snapshot.data().uid;
-				if (owner) {
-					return owner;
-				}
-				transaction.update(playerDoc, { uid });
-				return uid;
 			});
 		},
 
@@ -194,19 +167,6 @@ export async function connectGame(gameId) {
 						ticked: firestore.deleteField(),
 						card: firestore.deleteField(),
 						resets: firestore.increment(1)
-					}, { merge: true });
-				},
-				// A Reset that also unclaims the Player, so the Account named like it can claim it, keeping the Seat.
-				releasePlayer(player) {
-					batch.set(firestore.doc(players, player), {
-						score: 0,
-						ticksToGo: firestore.deleteField(),
-						instantBingo: firestore.deleteField(),
-						reachedAt: firestore.deleteField(),
-						ticked: firestore.deleteField(),
-						card: firestore.deleteField(),
-						resets: firestore.increment(1),
-						uid: firestore.deleteField()
 					}, { merge: true });
 				},
 				// Replaces what a Card publishes in the given Round, reachedAt and ticked included, but keeps resets.

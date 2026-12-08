@@ -8,8 +8,8 @@ import { renderStandings } from "./standings.js";
 // Ticks live on each Player's card; the published Items are only counted.
 // While the Game has Ended or is Archived the Leaderboard is final: Cards can still be Ticked, but nothing is published.
 // store comes from connectGame(). On a Card page, own holds the Player, a callback for their standing, one for the
-// Tick Counts, onPlayer, which gets the stored Player and Game, shows its Ticks and returns the Card's evaluate()
-// result, and onReleased, called when the Player no longer belongs to this Account.
+// Tick Counts, and onPlayer, which gets the stored Player and Game, shows its Ticks and returns the Card's evaluate()
+// result.
 export function showLeaderboard(container, store, own) {
 	const player = own?.player;
 	const title = container.querySelector(".leaderboard-title").firstChild;
@@ -51,12 +51,6 @@ export function showLeaderboard(container, store, own) {
 		list.hidden = shown.length === 0;
 		if (own) {
 			const data = players.get(player);
-			// Released by the Boss, so the Player belongs to no Account, or another has claimed it: stop publishing.
-			if (data?.uid !== store.uid) {
-				publish = null;
-				own.onReleased();
-				return;
-			}
 			own.onStanding(standings.find((standing) => standing.initials === player));
 			own.onTickCounts(countTicks(roster, current));
 			const latest = own.onPlayer(data, game);

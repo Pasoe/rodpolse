@@ -9,7 +9,7 @@ rules_version = '2';
 // bigBosses/{uid} against secrets/bigBoss. Secrets are never readable.
 // get(), getAfter() and exists() are limited to 10 calls per write and 20 per batch or transaction, and every write
 // counts its own calls, even of a document another write in the batch fetched. So each clause checks the request's own
-// data before it fetches anything, a Card's own Score write checks its uid before asking whether it's a Boss, and the
+// data before it fetches anything, a Card's own Score write checks its name before asking whether it's a Boss, and the
 // Boss page writes test data one batch per Player.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -186,9 +186,10 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if signedIn() && player == accountName() && isPlayer() && isJoin();
       allow update: if signedIn() && isPlayer()
-        && (isClaim() || isTick() || isScore() || (isReset() && canManage(game)));
+        && (isTick() || isScore() || (isReset() && canManage(game)));
 
-      // Every field a Player can hold, and their types. Rules can't check the type of a list's elements, so card.items
+      // Every field a Player can hold, and their types. uid is from before phase 6, when it said which Account the
+      // Player belonged to; nothing checks it now, as the Player keyed by an Account's name is that Account's. Rules can't check the type of a list's elements, so card.items
       // may hold other things than texts; the Card ignores what isn't one of its Items.
       function isPlayer() {
         let data = request.resource.data;
@@ -220,21 +221,12 @@ service cloud.firestore {
           && card.instantBingo is bool;
       }
 
-      // Opening an unclaimed Card claims it for the Account named like it.
-      function isClaim() {
-        let data = request.resource.data;
-        return player == accountName()
-          && !('uid' in resource.data)
-          && data.diff(resource.data).affectedKeys().hasOnly(['uid'])
-          && data.uid == request.auth.uid;
-      }
-
-      // A Tick, by the Player's Account, while the Game is Running or Ended, in its current Round.
+      // A Tick, by the Account named like the Player, while the Game is Running or Ended, in its current Round.
       function isTick() {
         let data = request.resource.data;
         return data.diff(resource.data).affectedKeys().hasOnly(['card'])
           && 'card' in data
-          && resource.data.get('uid', null) == request.auth.uid
+          && player == accountName()
           && isOpenInRound(data.card.round);
       }
 
@@ -243,13 +235,11 @@ service cloud.firestore {
         return stored.get('status', null) in ['running', 'ended'] && cardRound == stored.get('round', null);
       }
 
-      // Reset of one Player by a Boss: Score and Ticks back to nothing, and resets counted up by one. Release is a
-      // Reset that also removes uid, so the Account named like the Player can claim it. Allowed while Ended too.
+      // Reset of one Player by a Boss: Score and Ticks back to nothing, and resets counted up by one. Allowed while
+      // Ended too.
       function isReset() {
         let data = request.resource.data;
-        let changed = data.diff(resource.data).affectedKeys();
-        return changed.hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'resets', 'uid', 'card'])
-          && (!changed.hasAny(['uid']) || !('uid' in data))
+        return data.diff(resource.data).affectedKeys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'resets', 'card'])
           && data.score == 0
           && !('reachedAt' in data)
           && !('instantBingo' in data)
@@ -258,14 +248,14 @@ service cloud.firestore {
           && data.get('resets', 0) == resource.data.get('resets', 0) + 1;
       }
 
-      // Score, from the Card of the Player's Account or a Boss's test data: only while the Game is Running, in
+      // Score, from the Card of the Account named like the Player or a Boss's test data: only while the Game is Running, in
       // its current Round, and stamped with the server time. Stale code never sends publishedAt or round; the time check
       // stops its merge writes, which would otherwise keep the publishedAt and the new round already stored.
       function isScore() {
         let data = request.resource.data;
         return data.get('publishedAt', null) == request.time
           && data.diff(resource.data).affectedKeys().hasOnly(['score', 'ticksToGo', 'instantBingo', 'reachedAt', 'ticked', 'round', 'publishedAt'])
-          && (resource.data.get('uid', null) == request.auth.uid || canManage(game))
+          && (player == accountName() || canManage(game))
           && isRunningInRound(data.get('round', null));
       }
 
@@ -274,13 +264,14 @@ service cloud.firestore {
         return stored.get('status', null) == 'running' && scoreRound == stored.get('round', null);
       }
 
-      // Join: a new Player, keyed by the joining Account's name and claimed by it, with a Score of 0, in the Game's next free Seat and current
-      // Round, in the transaction that counts the Game's seats up.
+      // Join: a new Player, keyed by the joining Account's name, with a Score of 0, in the Game's next free Seat and
+      // current Round, in the transaction that counts the Game's seats up. Code from before phase 6 also sends its own
+      // uid, which is still allowed, but only its own.
       function isJoin() {
         let data = request.resource.data;
         return data.keys().hasOnly(['score', 'seat', 'round', 'joinedAt', 'uid'])
           && data.score == 0
-          && data.get('uid', null) == request.auth.uid
+          && data.get('uid', request.auth.uid) == request.auth.uid
           && data.get('joinedAt', null) == request.time
           && isNextSeat(data.get('seat', null), data.get('round', null));
       }
