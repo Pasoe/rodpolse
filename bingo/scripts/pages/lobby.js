@@ -3,13 +3,13 @@ import { connectGame } from "../data/gameStore.js";
 import { connectGames } from "../data/games.js";
 import { LOBBY_STATUSES, STATUS } from "../domain/game.js";
 import { canCreateGame } from "../domain/permissions.js";
-import { LIVE_GAME_ID, newGameUrl, playUrl, skinUrl } from "../routes.js";
+import { LIVE_GAME_ID, newGameUrl, playUrl } from "../routes.js";
 import { app, element } from "../ui/dom.js";
 import { bossGameEntry, playedGameEntry } from "../ui/gameList.js";
 
 // The Lobby, /bingo/: the live Game first, then every Game that is Running or Ended, newest first, each linking to its
-// Join page. Below them, My Games: the Games you are a Boss of, each linking to its Boss page, Create Game and the Skin
-// creator. Then Played Games: the Games you have Joined, Archived included, each linking to your Card. Last, the
+// Join page. Below them, My Games: the Games you are a Boss of, each linking to its Boss page, and Create Game. Then
+// Played Games: the Games you have Joined, Archived ones only for their Bosses, each linking to your Card. Last, the
 // Account you are signed in as, and Sign out.
 export async function initLobby() {
 	document.title = "Bingo";
@@ -27,9 +27,6 @@ export async function initLobby() {
 		create.href = newGameUrl();
 		myGames.append(create);
 	}
-	const skinCreator = element("a", "boss-action create-game skin-link", "Make a Skin");
-	skinCreator.href = skinUrl();
-	myGames.append(skinCreator);
 	const playedGames = element("section", "played-games");
 	const playedList = element("ul", "game-list");
 	const playedNote = element("p", "boss-note");

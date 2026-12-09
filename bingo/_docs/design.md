@@ -38,7 +38,7 @@ Made with the user. Change them only with the user.
 | Skins live in a shared `skins` collection. Any Account saves one and its uid owns it; only the owner edits or deletes it, and the Big Boss deletes any (phase 8) | The user's choice. Same ownership model as Games, without passwords. |
 | Picking a Skin copies its values onto the Game, not a reference (phase 8) | Loading a Game stays one read, and later edits to a Skin don't change running Games. |
 | Only a Game's pages are skinned: Join, Card and Boss page. The Lobby, Create Game and the Big Boss page keep the default (phase 8) | The user's choice. The Skin creator shows the Skin being made, as its preview. |
-| The Skin creator is linked from the Skin dropdown in the game form and from the Lobby (phase 8) | The user's choice. |
+| The Skin creator is linked only from the Skin dropdown in the game form, not from the Lobby (phase 8) | The user's choice. |
 
 ## Architecture
 
@@ -161,7 +161,7 @@ Known limits, accepted for a team game:
 | `/bingo/` | the Lobby: the Games to Join, then My Games and Played Games | phase 3; My Games phase 4; Played Games phase 7 |
 | `/bingo/boss/` | Big Boss page, behind the Big Boss Password: every Game, and Create Game | phase 2 |
 | `/bingo/new/` | Create Game, open to every Account from phase 4 | phase 3 |
-| `/bingo/skin/` | the Skin creator, open to every Account; linked from the Lobby and the game form | phase 8 |
+| `/bingo/skin/` | the Skin creator, open to every Account; linked from the game form | phase 8 |
 
 The live Game's ID lives in one place, `LIVE_GAME_ID` in `scripts/routes.js`. `main.js` sends `play/` without `?game=` on to the live Game, ignoring an old `?player=`, and shows the Big Boss page for `boss/` without `?game=`. The `/bingo/<initials>/` redirect pages from phase 1 were removed after phase 6; their old links now 404. A play page for a missing Game says there is none.
 
