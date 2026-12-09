@@ -13,11 +13,16 @@ import { applySkin } from "../ui/skin.js";
 import { initCard } from "./card.js";
 
 // The play page: the Account's own Player's Card, otherwise the Join page, which Joins the Account by its name. An
-// Archived Game shows its Player's Card read-only, or says it is archived to an Account that never Joined it.
+// Archived Game is there only for its Bosses and the Big Boss: their Player's Card read-only, or a note that it is
+// archived. Everyone else is told there is no Game at the link.
 export async function initPlay(gameId) {
 	const store = await connectGame(gameId);
 	const game = await store.loadGame();
 	if (!game) {
+		showMessage("There is no Game at this link.");
+		return;
+	}
+	if (game.status === STATUS.archived && !(await isBossOf(gameId))) {
 		showMessage("There is no Game at this link.");
 		return;
 	}
@@ -44,6 +49,16 @@ export async function initPlay(gameId) {
 		return;
 	}
 	await initCard(store, game, own.id, own.data);
+}
+
+// Whether this Account is a Boss of the Game or the Big Boss. A failed check counts as no.
+async function isBossOf(gameId) {
+	try {
+		return canManage(await (await connectBosses()).roleIn(gameId));
+	} catch (error) {
+		console.warn("Couldn't check the Boss role", error);
+		return false;
+	}
 }
 
 // Links Bosses and the Big Boss to the Boss page, without holding up the Card or Join page.

@@ -38,14 +38,24 @@ export async function connectGames() {
 			return newestFirst(mine.filter(Boolean));
 		},
 
-		// Played Games: those this Account has Joined, Archived included, newest first. Found by a scan, one get of
-		// players/{name} per Game, which is fine while there are tens of Games. Drafts are skipped, as nobody can Join
-		// one. A Game whose get fails is left out, so it doesn't hide the rest.
+		// Played Games: those this Account has Joined, newest first. Found by a scan, one get of players/{name} per Game,
+		// which is fine while there are tens of Games. Drafts are skipped, as nobody can Join one, and Archived Games
+		// are kept only for their Bosses and the Big Boss. A Game whose gets fail is left out, so it doesn't hide the
+		// rest.
 		async listPlayed() {
-			const all = await this.listAll();
+			const [all, isBigBoss] = await Promise.all([
+				this.listAll(),
+				firestore.getDoc(firestore.doc(db, "bigBosses", uid)).then((snapshot) => snapshot.exists(), () => false)
+			]);
+			const isShown = async ({ id, game }) => game.status !== STATUS.archived || isBigBoss
+				|| (await firestore.getDoc(firestore.doc(games, id, "bosses", uid))).exists();
 			const played = await Promise.all(all.filter(({ game }) => game.status !== STATUS.draft).map(async (entry) => {
 				try {
-					return (await firestore.getDoc(firestore.doc(games, entry.id, "players", name))).exists() ? entry : null;
+					const [isPlayer, shown] = await Promise.all([
+						firestore.getDoc(firestore.doc(games, entry.id, "players", name)).then((snapshot) => snapshot.exists()),
+						isShown(entry)
+					]);
+					return isPlayer && shown ? entry : null;
 				} catch (error) {
 					console.error(`Couldn't check for a Player in ${entry.id}`, error);
 					return null;

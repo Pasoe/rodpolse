@@ -26,7 +26,7 @@ _Avoid_: state
 A new Game that hasn't started. Its Bosses can still change its Item Pool, Instant Bingo Pool and Free Square; nobody can Join it. Starting it makes it Running, and the Pools and Free Square are then fixed, as changing them would reshuffle every Card.
 
 **Archived**:
-A Game that is over for good. It leaves the Lobby's list, its Join page closes, and it can't be resumed. Its Players can still look at their Cards, read-only, from Played Games. Only an Ended Game can be Archived.
+A Game that is over for good. It leaves the Lobby's list, its Join page closes, and it can't be resumed. Only its Bosses and the Big Boss still see it: in Played Games, with their Card read-only. To everyone else its link says there is no Game. Only an Ended Game can be Archived.
 _Avoid_: deleted
 
 **Lobby**:
@@ -37,7 +37,7 @@ _Avoid_: home, index
 The Games your Account is a Boss of, in the Lobby, each linking to its Boss page.
 
 **Played Games**:
-The Games your Account has Joined, Archived ones included, in the Lobby below My Games, each with its Game Status and linking to your Card. An Archived Game's Card opens read-only, with the final Leaderboard.
+The Games your Account has Joined, in the Lobby below My Games, each with its Game Status and linking to your Card. Archived ones show only to their Bosses and the Big Boss, and their Card opens read-only, with the final Leaderboard.
 
 **Template**:
 A ready-made Item Pool, Instant Bingo Pool and Free Square whose Items Create Game can pick into a new Game, like Christmas speech.
